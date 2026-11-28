@@ -1,0 +1,20 @@
+{
+  "name": "aponti-devops-19-projeto",
+  "version": "0.0.0",
+  "description": "Monorepo DevSecOps - frontend e backend",
+  "scripts": {
+    "prepare": "husky"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/msantosjader/aponti-devops-19-projeto.git"
+  },
+  "bugs": {
+    "url": "https://github.com/msantosjader/aponti-devops-19-projeto/issues"
+  },
+  "homepage": "https://github.com/msantosjader/aponti-devops-19-projeto#readme",
+  "private": "true",
+  "devDependencies": {
+    "husky": "^9.1.7"
+  }
+}
