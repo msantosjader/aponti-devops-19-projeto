@@ -63,6 +63,351 @@ cd back-end
 uv sync
 uv run ruff check .
 uv run pytest tests/ -v
+🚀 Aponti DevOps — Infrastructure Assistant
+
+Monorepo para desenvolvimento de uma plataforma de automação e gerenciamento de infraestrutura, com foco em DevOps, DevSecOps e Inteligência Artificial.
+
+O projeto utiliza uma arquitetura separada por responsabilidades, mantendo frontend e backend no mesmo repositório Git.
+
+O objetivo é permitir que usuários solicitem operações de infraestrutura por meio de uma interface conversacional, com validação, aprovação e execução controlada das automações.
+
+📌 Status do projeto
+
+Componente
+
+Tecnologia
+
+Status
+
+Frontend
+
+React + Vite
+
+<code>Estruturado</code>
+
+Linguagem frontend
+
+JavaScript (JSX)
+
+<code>Em uso</code>
+
+TypeScript
+
+TypeScript (TSX)
+
+<code>Planejado</code>
+
+Backend
+
+Python + FastAPI
+
+<code>Pendente</code>
+
+Versionamento
+
+Git
+
+<code>Em uso</code>
+
+CI/CD
+
+GitHub Actions
+
+<code>Em configuração</code>
+
+Segurança
+
+DevSecOps
+
+<code>Em implementação</code>
+
+Containerização
+
+Docker
+
+<code>Dockerfile criado</code>
+
+🧱 Stack tecnológica
+
+Frontend
+
+Tecnologia
+
+Finalidade
+
+React
+
+Construção da interface
+
+Vite
+
+Servidor de desenvolvimento e build
+
+JavaScript / JSX
+
+Linguagem utilizada atualmente
+
+TypeScript
+
+Migração planejada
+
+ESLint
+
+Análise estática e padronização
+
+Prettier
+
+Formatação de código
+
+npm
+
+Gerenciamento de dependências
+
+Nginx Alpine
+
+Servidor web previsto para produção
+
+Docker
+
+Containerização
+
+Versões identificadas:
+
+Vite: 8.4.0 — versão observada na execução local.
+
+Node.js: versão definida pelo arquivo .nvmrc.
+
+React: versão declarada em front-end/package.json.
+
+npm: versão instalada no ambiente de desenvolvimento.
+
+Para consultar as versões exatas instaladas:
+
+node --version
+npm --version
+
+cd front-end
+
+npm list react react-dom vite typescript
+
+Observação: o projeto possui arquivos .jsx e .js neste momento. A utilização de TypeScript deve ser considerada concluída somente após a configuração do compilador e a migração dos arquivos para .tsx e .ts.
+
+Backend — planejado
+
+Tecnologia
+
+Finalidade
+
+Python 3
+
+Linguagem principal
+
+FastAPI
+
+Desenvolvimento da API REST
+
+Uvicorn
+
+Servidor ASGI
+
+Pydantic
+
+Validação de dados
+
+Python-dotenv
+
+Gerenciamento de variáveis de ambiente
+
+Ansible
+
+Automação de configuração
+
+Terraform
+
+Provisionamento de infraestrutura
+
+O backend ainda não foi inicializado nesta etapa do monorepo.
+
+📁 Estrutura do monorepo
+
+aponti-devops-19-projeto/
+│
+├── front-end/
+│   ├── public/
+│   │   └── favicon.svg
+│   │
+│   ├── src/
+│   │   ├── assets/             # Imagens e recursos estáticos
+│   │   ├── components/         # Componentes reutilizáveis
+│   │   ├── hooks/              # Hooks personalizados do React
+│   │   ├── pages/              # Páginas da aplicação
+│   │   ├── services/           # Comunicação com APIs
+│   │   ├── styles/             # Estilos globais
+│   │   │   └── global.css
+│   │   ├── utils/              # Funções auxiliares
+│   │   ├── App.jsx             # Componente principal
+│   │   └── main.jsx            # Ponto de entrada React
+│   │
+│   ├── .dockerignore
+│   ├── .env.example
+│   ├── .gitignore
+│   ├── .prettierignore
+│   ├── .prettierrc.json
+│   ├── Dockerfile
+│   ├── eslint.config.js
+│   ├── index.html
+│   ├── package-lock.json
+│   ├── package.json
+│   └── vite.config.js
+│
+├── back-end/
+│   └── (estrutura a ser implementada)
+│
+├── .github/
+│   ├── workflows/
+│   │   ├── sast.yml
+│   │   └── dast.yml
+│   └── dependabot.yml
+│
+├── .husky/
+│   └── pre-commit
+│
+├── .gitignore
+├── .nvmrc
+├── LICENSE
+├── README.md
+└── SECURITY.md
+
+Organização do frontend
+
+A estrutura foi organizada para separar responsabilidades:
+
+components/: elementos reutilizáveis, como botões, menus, cards e componentes do chat.
+
+pages/: telas principais da aplicação, como Dashboard e Infrastructure.
+
+hooks/: lógica reutilizável por meio de React Hooks.
+
+services/: comunicação HTTP com o backend FastAPI.
+
+styles/: estilos globais e configurações visuais.
+
+utils/: funções auxiliares e operações compartilhadas.
+
+assets/: imagens, ícones e outros recursos estáticos.
+
+App.jsx: componente principal da aplicação.
+
+main.jsx: inicialização e renderização do React.
+
+🌐 Portas e endereços locais
+
+Durante o desenvolvimento, frontend e backend funcionarão em servidores independentes.
+
+Serviço
+
+Porta
+
+Endereço
+
+Frontend — Vite
+
+5173
+
+http://localhost:5173
+
+Backend — FastAPI
+
+8000
+
+http://localhost:8000
+
+API Docs — Swagger
+
+8000
+
+http://localhost:8000/docs
+
+API Docs — ReDoc
+
+8000
+
+http://localhost:8000/redoc
+
+A porta 5173 será utilizada pelo frontend e a porta 8000 pelo backend.
+
+O frontend realizará requisições HTTP para consumir os endpoints disponibilizados pela API.
+
+🛠️ Configuração do ambiente local
+
+Pré-requisitos
+
+Git
+
+Node.js
+
+npm
+
+Python 3
+
+pip
+
+Python venv
+
+Docker (para execução em containers)
+
+1. Clonar o repositório
+
+git clone <URL_DO_REPOSITORIO>
+
+cd aponti-devops-19-projeto
+
+2. Configurar o Node.js
+
+O projeto utiliza .nvmrc para definir a versão esperada do Node.js.
+
+Caso utilize NVM:
+
+nvm install
+nvm use
+
+Confira:
+
+node --version
+npm --version
+
+
+npm run dev
+
+Frontend disponível em:
+
+http://localhost:5173
+
+5. Inicializar o backend
+
+O backend será configurado independentemente do frontend.
+
+Entre na pasta:
+
+cd ~/aponti-devops-19-projeto/back-end
+
+Crie o ambiente virtual:
+
+python3 -m venv .venv
+
+Ative o ambiente:
+
+source .venv/bin/activate
+
+Instale as dependências:
+
+pip install -r requirements.txt
+
+Inicie a API:
+
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+
 
 No Frontend (React / Vite)
 bash
