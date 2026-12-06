@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.api.routes_provision import router as provision_router
+from app.api.v1.endpoints.provision import router as provision_router
 
 app = FastAPI(
     title="Aponti DevOps Agent API",

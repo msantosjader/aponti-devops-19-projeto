@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 
-from app.models.schemas import ProvisionRequest, ProvisionResponse
+from app.api.v1.schemas import ProvisionRequest, ProvisionResponse
 
 router = APIRouter()
 
