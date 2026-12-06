@@ -61,6 +61,7 @@ O nosso pre-commit hook (Husky) já roda o básico, mas rode os testes completos
 cd back-end
 uv sync
 uv run ruff check .
+uv run ruff format --check .
 uv run pytest tests/ -v
 ```
 
