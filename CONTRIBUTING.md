@@ -1,77 +1,78 @@
-
 # 🤝 Guia de Contribuição — Time Aponti
 
 Bem-vindos ao projeto! Para garantirmos a entrega do MVP em 1 mês com qualidade e sem conflitos, sigam rigorosamente as regras abaixo.
 
 ## 👥 O Time
-- **** (DevSecOps / Backend)
-- **** (Agente de IA / Bedrock)
-- **** (Infraestrutura / Terraform)
-- **** (Frontend / UI/UX)
+
+- **TODO: nome** (DevSecOps / Backend)
+- **TODO: nome** (Agente de IA / Bedrock)
+- **TODO: nome** (Infraestrutura / Terraform)
+- **TODO: nome** (Frontend / UI/UX)
 
 ## 🌿 Fluxo de Trabalho (Git Flow)
 
 Nós usamos duas branches principais de desenvolvimento:
+
 - `develop/frontend` (Integração contínua do React)
 - `develop/backend` (Integração contínua do Python/FastAPI)
 
 **NUNCA commite diretamente na `main` ou nas `develop`.**
 
-### O ciclo de uma tarefa:
+### O ciclo de uma tarefa
+
 1. Atualize sua develop local:
+
    ```bash
    git checkout develop/backend # ou develop/frontend
    git pull origin develop/backend
+   ```
 
+2. Crie sua branch de feature:
 
+   ```bash
+   git checkout -b feature/nome-da-sua-task
+   # Ex: feature/integracao-bedrock
+   ```
 
-2.Crie sua branch de feature: 
-bash
+3. Faça commits pequenos usando Conventional Commits (ex: `feat: adiciona endpoint`, `fix: corrige bug`, `chore: atualiza dep`).
 
-git checkout -b feature/nome-da-sua-task
-# Ex: feature/integracao-bedroc
+4. Envie para o GitHub:
 
+   ```bash
+   git push -u origin feature/nome-da-sua-task
+   ```
 
-3.Faça commits pequenos usando Conventional Commits (ex: feat: adiciona endpoint, fix: corrige bug, chore: atualiza dep).
+5. Abra um Pull Request (PR) no GitHub apontando para a develop correspondente.
 
+## 🛡️ Regras para Pull Requests (PRs)
 
-4.Envie para o GitHub:
-bash
+- **Revisão Obrigatória:** Todo PR precisa de pelo menos 1 aprovação de outro membro do time.
+- **CI Verde:** As pipelines do GitHub Actions (Lint, Testes, SAST, Gitleaks) devem passar. PR com CI vermelho não é mergeado.
+- **Sem Segredos:** O Gitleaks vai bloquear o PR se encontrar chaves AWS, tokens ou .env. Não tente burlar com `--no-verify`.
+- **Squash and Merge:** Ao aprovar, faça o merge usando "Squash and Merge" para manter o histórico limpo.
 
-git push -u origin feature/nome-da-sua-task
-
-
-    Abra um Pull Request (PR) no GitHub apontando para a develop correspondente.
-
-5.🛡️ Regras para Pull Requests (PRs)
-
-    Revisão Obrigatória: Todo PR precisa de pelo menos 1 aprovação de outro membro do time.
-
-    CI Verde: As pipelines do GitHub Actions (Lint, Testes, SAST, Gitleaks) devem passar. PR com CI vermelho não é mergeado.
-
-    Sem Segredos: O Gitleaks vai bloquear o PR se encontrar chaves AWS, tokens ou .env. Não tente burlar com --no-verify.
-
-    Squash and Merge: Ao aprovar, faça o merge usando "Squash and Merge" para manter o histórico limpo.
-
-🧪 Como testar seu código ANTES de abrir o PR
+## 🧪 Como testar seu código ANTES de abrir o PR
 
 O nosso pre-commit hook (Husky) já roda o básico, mas rode os testes completos localmente para não ter surpresas no CI.
-No Backend (Python / FastAPI)
-bash
 
+### No Backend (Python / FastAPI)
+
+```bash
 cd back-end
 uv sync
 uv run ruff check .
 uv run pytest tests/ -v
+```
 
-No Frontend (React / Vite)
-bash
+### No Frontend (React / Vite)
 
+```bash
 cd front-end
 npm run lint
 npm run build
+```
 
-(Em breve adicionaremos npm test com Vitest).
+(Em breve adicionaremos `npm test` com Vitest.)
 
 ## 📋 Requisitos e divisão de tarefas
 
