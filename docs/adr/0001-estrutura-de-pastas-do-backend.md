@@ -4,7 +4,7 @@ Data: 2026-12-05
 
 ## Status
 
-Aceito
+Proposto (aguardando revisão do time no PR)
 
 ## Contexto
 
@@ -60,7 +60,10 @@ Foi descartada porque:
   entidade de domínio na borda (um pouco de código repetido, aceito em troca do
   desacoplamento).
 - Neutras: as pastas vazias `agents/`, `services/` e `infrastructure/{ai,iac}/`
-  são mantidas por ora, pois já estão atribuídas a frentes de trabalho do time.
+  são mantidas por ora como parte do esqueleto inicial; na divisão de tarefas do
+  `CONTRIBUTING.md`, apenas `app/infrastructure/` é citada (frente de Terraform:
+  `app/infrastructure/terraform_runner.py`), e as demais ainda não têm responsável
+  definido. Se continuarem vazias, podem ser removidas (YAGNI).
 
 ## Referências
 
