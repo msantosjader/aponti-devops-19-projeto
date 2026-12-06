@@ -1,0 +1,45 @@
+[project]
+name = "aponti-backend"
+version = "0.1.0"
+description = "API do Aponti DevOps: provisionamento e deploy de infraestrutura via linguagem natural"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.44.19",
+    "fastapi>=0.165.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "structlog>=26.1.0",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "bandit[toml]>=1.9.4",
+    "httpx2>=2.18.0",
+    "pip-audit>=2.10.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+# E/F: erros básicos | I: ordem de imports | B: bugs comuns
+# S: regras de segurança (bandit) | UP: sintaxe moderna do Python
+select = ["E", "F", "I", "B", "S", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]   # assert é o jeito normal de testar no pytest
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
