@@ -10,6 +10,16 @@ updates:
       - "dependencies"
       - "frontend"
 
+  # Back-end (uv: lê pyproject.toml e atualiza uv.lock)
+  - package-ecosystem: "uv"
+    directory: "/back-end"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "backend"
+
   # Raiz (husky e tooling)
   - package-ecosystem: "npm"
     directory: "/"
