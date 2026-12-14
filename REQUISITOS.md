@@ -15,17 +15,19 @@
 
 ## 2. Requisitos Não Funcionais (RNF)
 
-| ID    | Descrição                                                                  | Meta DevSecOps                               |
-| :---- | :------------------------------------------------------------------------- | :------------------------------------------- |
-| RNF01 | **Segurança:** Nenhuma credencial AWS exposta no front ou prompt.          | Uso de IAM Roles e Secrets Manager.          |
-| RNF02 | **Segurança (IA):** Resistência a _Prompt Injection_ (ex: ignorar regras). | Validação Pydantic e System Prompt restrito. |
-| RNF03 | **Desempenho:** O provisionamento não deve travar a interface.             | Processamento assíncrono (FastAPI + Filas).  |
-| RNF04 | **FinOps:** Todo recurso provisionado deve ter tags de custo.              | `Project:Aponti`, `Owner:<cliente>`.         |
-| RNF05 | **Qualidade:** Código limpo com lint e testes automatizados.               | CI Verde obrigatório.                        |
+| ID    | Descrição                                                                  | Meta DevSecOps                                                                                                                            |
+| :---- | :------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| RNF01 | **Segurança:** Nenhuma credencial AWS exposta no front ou prompt.          | Usuário IAM com política mínima (`bedrock:InvokeModel` no modelo escolhido), credencial fora do código; evolução para IAM Roles Anywhere. |
+| RNF02 | **Segurança (IA):** Resistência a _Prompt Injection_ (ex: ignorar regras). | Validação Pydantic e System Prompt restrito.                                                                                              |
+| RNF03 | **Desempenho:** O provisionamento não deve travar a interface.             | Processamento assíncrono (FastAPI + Filas).                                                                                               |
+| RNF04 | **FinOps:** Todo recurso provisionado deve ter tags de custo.              | `Project:Aponti`, `Owner:<cliente>`.                                                                                                      |
+| RNF05 | **Qualidade:** Código limpo com lint e testes automatizados.               | CI Verde obrigatório.                                                                                                                     |
 
 ---
 
 ## 3. Divisão de Frentes de Trabalho (MVP)
+
+**Deploy da plataforma e aprovação de PRs:** Jader
 
 Para atacar o problema em 4 frentes paralelas, cada desenvolvedor terá o seu escopo focado:
 
