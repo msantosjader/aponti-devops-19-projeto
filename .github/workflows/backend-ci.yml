@@ -2,32 +2,55 @@ name: Backend CI (FastAPI)
 
 on:
   push:
-    branches: [develop/backend, chore/setup-backend]
-    paths: ['back-end/**']
+    branches: [main, develop, 'develop/**']
+    paths:
+      - 'back-end/**'
+      - '.github/workflows/backend-ci.yml'
   pull_request:
-    branches: [develop/backend, main]
-    paths: ['back-end/**']
+    paths:
+      - 'back-end/**'
+      - '.github/workflows/backend-ci.yml'
+
+# Menor privilégio: o job só precisa ler o código.
+permissions:
+  contents: read
+
+# Um push novo na mesma ref cancela a execução anterior (economia de minutos).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  backend:
+    name: Lint, testes e segurança
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: back-end
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "latest"
+          version: '0.13.10'
+          require-checksums: 'true'
+          working-directory: back-end
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-python: true
 
-      - name: Set up Python
-        run: uv python install 3.12
+      - name: Set up Python (versão de back-end/.python-version)
+        run: uv python install
 
-      - name: Install dependencies
-        run: uv sync --frozen
+      # Portão bloqueante: se falhar, nenhum passo seguinte roda.
+      - name: Install dependencies (lock verificado)
+        id: sync
+        run: uv sync --locked
 
       - name: Lint with Ruff
         run: uv run ruff check .
@@ -37,3 +60,18 @@ jobs:
 
       - name: Run tests
         run: uv run pytest tests/ -v
+
+      # Os passos de segurança rodam mesmo se lint/testes falharem, para o relatório
+      # sair completo numa execução. Só não rodam se a execução foi cancelada ou se o
+      # `uv sync` não terminou com sucesso. O job continua reprovado se algo falhou.
+      - name: SAST with Bandit
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run bandit -c pyproject.toml -r app
+
+      - name: SCA with pip-audit (dependências do uv.lock, com hashes)
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: |
+          uv export --locked --all-groups --no-emit-project --format requirements.txt \
+            -o "$RUNNER_TEMP/requirements.txt"
+          uv run pip-audit --strict --disable-pip --require-hashes \
+            -r "$RUNNER_TEMP/requirements.txt"
