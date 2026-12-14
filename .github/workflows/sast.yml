@@ -1,0 +1,36 @@
+name: SAST - Semgrep
+on:
+  push:
+    branches: [main, develop/frontend]
+    paths:
+      - 'front-end/**'
+      - '.github/workflows/sast.yml'
+  pull_request:
+    branches: [main, develop/frontend]
+    paths:
+      - 'front-end/**'
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Semgrep
+        run: pip install semgrep
+
+      - name: Rodar Semgrep (regras React / TS / OWASP)
+        run: |
+          semgrep scan \
+            --config=p/react \
+            --config=p/typescript \
+            --config=p/owasp-top-ten \
+            --error \
+            --sarif --output=semgrep.sarif \
+            front-end/
+
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif

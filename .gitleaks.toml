@@ -1,0 +1,12 @@
+# Configuração do Gitleaks (pre-commit e CI).
+#
+# Estende as regras padrão embutidas no binário. Não desligue regras aqui.
+# Para um falso positivo, adicione um [[allowlists]] o mais específico possível
+# (por path ou regex) e justifique no PR. Nunca use allowlist para esconder um
+# segredo real: revogue a credencial primeiro (ver SECURITY.md e a seção
+# "Se o Gitleaks bloquear um commit" do README.md).
+
+title = "Aponti DevOps - Gitleaks"
+
+[extend]
+useDefault = true

@@ -1,0 +1,5 @@
+echo "🔍 Rodando lint-staged no front-end..."
+(cd front-end && npx lint-staged)
+
+echo "🛡️  Rodando Gitleaks (secret scanning)..."
+gitleaks protect --staged --verbose --redact
