@@ -2,7 +2,7 @@ version: 2
 updates:
   # Front-end
   - package-ecosystem: "npm"
-    directory: "/front-end"
+    directory: "/frontend"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -12,7 +12,7 @@ updates:
 
   # Back-end (uv: lê pyproject.toml e atualiza uv.lock)
   - package-ecosystem: "uv"
-    directory: "/back-end"
+    directory: "/backend"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5

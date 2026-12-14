@@ -11,7 +11,7 @@ Interface web construída com React e Vite para o assistente conversacional de i
 ## 🚀 Setup Local
 
 ```bash
-cd front-end
+cd frontend
 npm ci
 cp .env.example .env
 npm run dev
@@ -29,7 +29,7 @@ npm run build
 ## 🐳 Docker
 
 ```bash
-cd front-end
+cd frontend
 docker build -t aponti-frontend .
 docker run -d --name aponti-frontend -p 8080:8080 aponti-frontend
 ```
