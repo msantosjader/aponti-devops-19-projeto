@@ -32,7 +32,7 @@ jobs:
           curl -sf http://127.0.0.1:3000 || exit 1
 
       - name: ZAP Baseline Scan
-        uses: zaproxy/action-baseline@v0.13.0
+        uses: zaproxy/action-baseline@v0.15.0
         with:
           target: 'http://127.0.0.1:3000'
           token: ${{ secrets.GITHUB_TOKEN }}
