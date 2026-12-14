@@ -1,12 +1,12 @@
 name: SAST - Semgrep
 on:
   push:
-    branches: [main, develop/frontend]
+    branches: [main, staging, develop, 'develop/**']
     paths:
       - 'front-end/**'
       - '.github/workflows/sast.yml'
   pull_request:
-    branches: [main, develop/frontend]
+    branches: [main, staging, develop, 'develop/**']
     paths:
       - 'front-end/**'
 

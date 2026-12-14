@@ -11,20 +11,21 @@ Bem-vindos ao projeto! Para garantirmos a entrega do MVP em 1 mês com qualidade
 
 ## 🌿 Fluxo de Trabalho (Git Flow)
 
-Nós usamos duas branches principais de desenvolvimento:
+O repositório utiliza três branches protegidas:
 
-- `develop/frontend` (Integração contínua do React)
-- `develop/backend` (Integração contínua do Python/FastAPI)
+- `develop` (integração contínua do desenvolvimento)
+- `staging` (homologação e validação antes de produção)
+- `main` (código estável em produção)
 
-**NUNCA commite diretamente na `main` ou nas `develop`.**
+**NUNCA faça commit diretamente em `main`, `staging` ou `develop`.**
 
 ### O ciclo de uma tarefa
 
-1. Atualize sua develop local:
+1. Atualize sua `develop` local:
 
    ```bash
-   git checkout develop/backend # ou develop/frontend
-   git pull origin develop/backend
+   git checkout develop
+   git pull origin develop
    ```
 
 2. Crie sua branch de feature:
@@ -34,7 +35,7 @@ Nós usamos duas branches principais de desenvolvimento:
    # Ex: feature/integracao-bedrock
    ```
 
-3. Faça commits pequenos usando Conventional Commits (ex: `feat: adiciona endpoint`, `fix: corrige bug`, `chore: atualiza dep`).
+3. Faça commits pequenos usando Conventional Commits (ex.: `feat: adiciona endpoint`, `fix: corrige bug`, `chore: atualiza dep`).
 
 4. Envie para o GitHub:
 
@@ -42,7 +43,7 @@ Nós usamos duas branches principais de desenvolvimento:
    git push -u origin feature/nome-da-sua-task
    ```
 
-5. Abra um Pull Request (PR) no GitHub apontando para a develop correspondente.
+5. Abra um Pull Request (PR) no GitHub apontando para `develop`. Após validação em `develop`, promova via PR para `staging` e, em seguida, para `main`.
 
 ## 🛡️ Regras para Pull Requests (PRs)
 

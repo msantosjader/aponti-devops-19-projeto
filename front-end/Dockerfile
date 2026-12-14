@@ -14,8 +14,9 @@ FROM nginx:stable-alpine AS production
 # Cria usuário sem privilégios
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Copia o build
+# Copia o build e a configuração do Nginx (porta 8080, SPA fallback)
 COPY --from=builder /app/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 # Ajusta permissões para o usuário non-root
 RUN chown -R appuser:appgroup /usr/share/nginx/html && \

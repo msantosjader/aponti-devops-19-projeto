@@ -5,9 +5,6 @@ branch própria e remova-o daqui no mesmo PR.
 
 ## DevSecOps
 
-- [ ] **Migrar o gitleaks do pre-commit para o subcomando atual.**
-      `.husky/pre-commit` usa `gitleaks protect --staged`, deprecated desde o gitleaks
-      v8.19.0 (`detect` e `protect` foram substituídos por `git`, `dir` e `stdin`).
-      Trocar por `gitleaks git --pre-commit --staged --redact --verbose`.
-      O CI (`.github/workflows/secret-scan.yml`) já usa `gitleaks git`.
-      Referência: README do gitleaks (github.com/gitleaks/gitleaks).
+- [x] **Migrar o gitleaks do pre-commit para o subcomando atual.**
+      `.husky/pre-commit` atualizado de `gitleaks protect --staged` (deprecated
+      desde o gitleaks v8.19.0) para `gitleaks git --pre-commit --staged --redact --verbose`.

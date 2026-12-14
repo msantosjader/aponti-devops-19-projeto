@@ -2,7 +2,7 @@ name: Backend CI (FastAPI)
 
 on:
   push:
-    branches: [main, develop, 'develop/**']
+    branches: [main, staging, develop, 'develop/**']
     paths:
       - 'back-end/**'
       - '.github/workflows/backend-ci.yml'
