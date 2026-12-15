@@ -213,6 +213,7 @@ function App() {
   const [lastPrUrl, setLastPrUrl] = useState(null);
   const [repoAnalysis, setRepoAnalysis] = useState(null);
   const [analyzingRepo, setAnalyzingRepo] = useState(false);
+  const [repoBranches, setRepoBranches] = useState([]);
   const [envForm, setEnvForm] = useState({ key: '', value: '', kind: 'runtime' });
   const [generatedWebhookToken, setGeneratedWebhookToken] = useState(null);
 
@@ -953,14 +954,25 @@ function App() {
                         const value = e.target.value;
                         const selected = filteredGithubRepos.find((r) => r.full_name === value);
                         const nextBranch = selected?.default_branch || 'main';
-                        const slug = value ? value.split('/')[1].toLowerCase() : '';
+                        const slug = value
+                          ? value
+                              .split('/')[1]
+                              .toLowerCase()
+                              .replace(/[^a-z0-9-]/g, '-')
+                          : '';
                         setAppForm((prev) => ({
                           ...prev,
                           repo_full_name: value,
                           branch: nextBranch,
-                          name: prev.name || slug,
+                          name: slug,
                         }));
+                        setRepoBranches([]);
                         if (value) {
+                          const [owner, repo] = value.split('/', 2);
+                          api
+                            .githubBranches(owner, repo)
+                            .then((branches) => setRepoBranches(branches))
+                            .catch(() => setRepoBranches([]));
                           runRepoAnalysis(value, nextBranch);
                         } else {
                           setRepoAnalysis(null);
@@ -988,12 +1000,33 @@ function App() {
                 </div>
                 <div className="field">
                   <label htmlFor="app-branch">Branch</label>
-                  <input
-                    id="app-branch"
-                    required
-                    value={appForm.branch}
-                    onChange={(e) => setAppForm({ ...appForm, branch: e.target.value })}
-                  />
+                  {repoBranches.length > 0 ? (
+                    <select
+                      id="app-branch"
+                      required
+                      value={appForm.branch}
+                      onChange={(e) => {
+                        const nextBranch = e.target.value;
+                        setAppForm((prev) => ({ ...prev, branch: nextBranch }));
+                        if (appForm.repo_full_name) {
+                          runRepoAnalysis(appForm.repo_full_name, nextBranch);
+                        }
+                      }}
+                    >
+                      {repoBranches.map((branchName) => (
+                        <option key={branchName} value={branchName}>
+                          {branchName}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="app-branch"
+                      required
+                      value={appForm.branch}
+                      onChange={(e) => setAppForm({ ...appForm, branch: e.target.value })}
+                    />
+                  )}
                 </div>
               </div>
 
