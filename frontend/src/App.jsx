@@ -206,6 +206,10 @@ function App() {
   const [deploymentsByApp, setDeploymentsByApp] = useState({});
   const [logsByApp, setLogsByApp] = useState({});
   const [feedback, setFeedback] = useState(null);
+  const [githubStatus, setGithubStatus] = useState({ connected: false, login: null });
+  const [githubToken, setGithubToken] = useState('');
+  const [githubRepos, setGithubRepos] = useState([]);
+  const [lastPrUrl, setLastPrUrl] = useState(null);
 
   const [serverForm, setServerForm] = useState({
     name: '',
@@ -257,14 +261,21 @@ function App() {
       await api.health();
       setApiOnline(true);
       setDemoMode(false);
-      const [srv, cbs, appList] = await Promise.all([
+      const [srv, cbs, appList, gh] = await Promise.all([
         api.listServers(),
         api.listCookbooks(),
         api.listApps(),
+        api.githubStatus(),
       ]);
       setServers(srv);
       setCookbooks(cbs);
       setApps(appList);
+      setGithubStatus(gh);
+      if (gh.connected) {
+        setGithubRepos(await api.githubRepos());
+      } else {
+        setGithubRepos([]);
+      }
       setAppForm((prev) => ({
         ...prev,
         cookbook_id: prev.cookbook_id || cbs[0]?.id || '',
@@ -297,17 +308,21 @@ function App() {
     (async () => {
       try {
         await api.health();
-        const [srv, cbs, appList] = await Promise.all([
+        const [srv, cbs, appList, gh] = await Promise.all([
           api.listServers(),
           api.listCookbooks(),
           api.listApps(),
+          api.githubStatus(),
         ]);
+        const repos = gh.connected ? await api.githubRepos() : [];
         if (!active) return;
         setApiOnline(true);
         setDemoMode(false);
         setServers(srv);
         setCookbooks(cbs);
         setApps(appList);
+        setGithubStatus(gh);
+        setGithubRepos(repos);
         setAppForm((prev) => ({
           ...prev,
           cookbook_id: prev.cookbook_id || cbs[0]?.id || '',
@@ -537,6 +552,52 @@ function App() {
         branch: previewState.branch,
       });
       setPreviewState((prev) => ({ ...prev, files: res.files }));
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleGithubConnect = async (event) => {
+    event.preventDefault();
+    setFeedback(null);
+    if (demoMode) {
+      showError(new Error('Suba o backend para conectar um token real do GitHub.'));
+      return;
+    }
+    try {
+      const status = await api.githubConnect(githubToken);
+      setGithubToken('');
+      setGithubStatus(status);
+      setGithubRepos(await api.githubRepos());
+      showOk(`Conectado ao GitHub como @${status.login}.`);
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleGithubDisconnect = async () => {
+    setFeedback(null);
+    try {
+      const status = await api.githubDisconnect();
+      setGithubStatus(status);
+      setGithubRepos([]);
+      showOk('Token do GitHub removido da memória.');
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handlePrepareRepo = async (appId) => {
+    setFeedback(null);
+    setLastPrUrl(null);
+    if (demoMode) {
+      showError(new Error('Suba o backend e conecte o GitHub para abrir um PR real.'));
+      return;
+    }
+    try {
+      const res = await api.prepareRepo(appId);
+      setLastPrUrl(res.pr_url);
+      showOk(`PR #${res.pr_number} aberto na branch ${res.branch}.`);
     } catch (err) {
       showError(err);
     }
@@ -813,15 +874,38 @@ function App() {
                 </div>
                 <div className="field">
                   <label htmlFor="app-repo">Repositório GitHub (org/repo)</label>
-                  <input
-                    id="app-repo"
-                    required
-                    placeholder="terabits/portal-cliente"
-                    value={appForm.repo_full_name}
-                    onChange={(e) =>
-                      setAppForm({ ...appForm, repo_full_name: e.target.value })
-                    }
-                  />
+                  {githubRepos.length > 0 ? (
+                    <select
+                      id="app-repo"
+                      required
+                      value={appForm.repo_full_name}
+                      onChange={(e) => {
+                        const selected = githubRepos.find((r) => r.full_name === e.target.value);
+                        setAppForm({
+                          ...appForm,
+                          repo_full_name: e.target.value,
+                          branch: selected?.default_branch || appForm.branch,
+                        });
+                      }}
+                    >
+                      <option value="">Selecione um repositório</option>
+                      {githubRepos.map((repo) => (
+                        <option key={repo.full_name} value={repo.full_name}>
+                          {repo.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="app-repo"
+                      required
+                      placeholder="terabits/portal-cliente"
+                      value={appForm.repo_full_name}
+                      onChange={(e) =>
+                        setAppForm({ ...appForm, repo_full_name: e.target.value })
+                      }
+                    />
+                  )}
                 </div>
                 <div className="field">
                   <label htmlFor="app-cookbook">Cookbook</label>
@@ -950,7 +1034,23 @@ function App() {
                   <button className="btn btn-primary" type="submit">
                     Disparar deploy
                   </button>
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={!githubStatus.connected}
+                    onClick={() => handlePrepareRepo(selectedApp.id)}
+                  >
+                    Abrir PR do cookbook
+                  </button>
                 </form>
+                {lastPrUrl && (
+                  <p className="hint" style={{ marginTop: '0.5rem' }}>
+                    PR aberto:{' '}
+                    <a href={lastPrUrl} target="_blank" rel="noreferrer">
+                      {lastPrUrl}
+                    </a>
+                  </p>
+                )}
 
                 <h4 style={{ margin: '1rem 0 0.4rem' }}>Histórico</h4>
                 {deployments.length === 0 ? (
@@ -998,19 +1098,76 @@ function App() {
         )}
 
         {tab === 'github' && (
-          <div className="card">
-            <h2>Integração com GitHub</h2>
-            <p className="hint">
-              No MVP, a conexão será feita via <strong>Fine-grained Personal Access Token</strong>{' '}
-              com acesso apenas aos repositórios selecionados (<code>Contents</code> e{' '}
-              <code>Pull requests</code>: read/write) para listar repos, branches e abrir o PR do
-              cookbook automaticamente.
-            </p>
-            <p className="hint">
-              A persistência criptografada do token e as chamadas à API REST do GitHub entram no
-              próximo PR.
-            </p>
-          </div>
+          <>
+            <div className="page-header">
+              <h2>Integração com GitHub</h2>
+            </div>
+
+            <div className="card">
+              <h3>
+                Status:{' '}
+                <StatusBadge status={githubStatus.connected ? 'online' : 'desconectado'} />
+              </h3>
+              {githubStatus.connected ? (
+                <>
+                  <p className="hint">
+                    Conectado como <strong>@{githubStatus.login}</strong> (token mantido apenas em
+                    memória até adicionarmos SQLite + criptografia Fernet).
+                  </p>
+                  <button className="btn" type="button" onClick={handleGithubDisconnect}>
+                    Desconectar token
+                  </button>
+                </>
+              ) : (
+                <form onSubmit={handleGithubConnect}>
+                  <div className="field">
+                    <label htmlFor="gh-token">Fine-grained Personal Access Token</label>
+                    <input
+                      id="gh-token"
+                      type="password"
+                      required
+                      placeholder="github_pat_..."
+                      value={githubToken}
+                      onChange={(e) => setGithubToken(e.target.value)}
+                    />
+                    <span className="hint">
+                      Permissões mínimas: <code>Metadata: Read</code>,{' '}
+                      <code>Contents: Read and write</code> e{' '}
+                      <code>Pull requests: Read and write</code>. O token nunca é devolvido pela
+                      API.
+                    </span>
+                  </div>
+                  <button className="btn btn-primary" type="submit">
+                    Conectar GitHub
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {githubRepos.length > 0 && (
+              <div className="card">
+                <h3>Repositórios acessíveis ({githubRepos.length})</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Repositório</th>
+                      <th>Branch padrão</th>
+                      <th>Visibilidade</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {githubRepos.map((repo) => (
+                      <tr key={repo.full_name}>
+                        <td>{repo.full_name}</td>
+                        <td>{repo.default_branch}</td>
+                        <td>{repo.private ? 'privado' : 'público'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </main>
     </div>

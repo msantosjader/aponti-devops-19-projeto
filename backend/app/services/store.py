@@ -15,6 +15,29 @@ class InMemoryStore:
         self.apps: dict[str, dict[str, Any]] = {}
         self.deployments: dict[str, dict[str, Any]] = {}
         self.logs: dict[str, list[str]] = {}
+        self.github_token: str | None = None
+        self.github_login: str | None = None
+        self.github_connected_at: str | None = None
+
+    # --- GitHub (token mantido apenas em memória no MVP) ---
+    def set_github_connection(self, token: str, login: str) -> dict[str, Any]:
+        self.github_token = token
+        self.github_login = login
+        self.github_connected_at = _now_iso()
+        return self.get_github_status()
+
+    def clear_github_connection(self) -> dict[str, Any]:
+        self.github_token = None
+        self.github_login = None
+        self.github_connected_at = None
+        return self.get_github_status()
+
+    def get_github_status(self) -> dict[str, Any]:
+        return {
+            "connected": self.github_token is not None,
+            "login": self.github_login,
+            "connected_at": self.github_connected_at,
+        }
 
     # --- Servidores ---
     def create_server(

@@ -120,3 +120,30 @@ class DeploymentResponse(BaseModel):
 class AppLogsResponse(BaseModel):
     app_id: str
     lines: list[str]
+
+
+# --- GitHub ---
+
+
+class GitHubConnectRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=255)
+
+
+class GitHubStatusResponse(BaseModel):
+    connected: bool
+    login: str | None = None
+    connected_at: str | None = None
+
+
+class GitHubRepoResponse(BaseModel):
+    full_name: str
+    default_branch: str
+    private: bool
+
+
+class PrepareRepoResponse(BaseModel):
+    app_id: str
+    pr_number: int
+    pr_url: str
+    branch: str
+    files_count: int

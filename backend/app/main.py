@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.endpoints.apps import router as apps_router
 from app.api.v1.endpoints.cookbooks import router as cookbooks_router
+from app.api.v1.endpoints.github import router as github_router
 from app.api.v1.endpoints.servers import router as servers_router
 from app.core.config import settings
 
@@ -26,6 +27,7 @@ app.add_middleware(
 app.include_router(servers_router, prefix="/api/v1")
 app.include_router(cookbooks_router, prefix="/api/v1")
 app.include_router(apps_router, prefix="/api/v1")
+app.include_router(github_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["Infra"])

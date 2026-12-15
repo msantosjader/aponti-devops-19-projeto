@@ -57,4 +57,12 @@ export const api = {
   rollbackDeployment: (deploymentId) =>
     request(`/api/v1/deployments/${deploymentId}/rollback`, { method: 'POST' }),
   getLogs: (appId) => request(`/api/v1/apps/${appId}/logs`),
+  prepareRepo: (appId) => request(`/api/v1/apps/${appId}/prepare-repo`, { method: 'POST' }),
+
+  githubStatus: () => request('/api/v1/github/status'),
+  githubConnect: (token) =>
+    request('/api/v1/github/connect', { method: 'POST', body: JSON.stringify({ token }) }),
+  githubDisconnect: () => request('/api/v1/github/disconnect', { method: 'DELETE' }),
+  githubRepos: () => request('/api/v1/github/repos'),
+  githubBranches: (owner, repo) => request(`/api/v1/github/repos/${owner}/${repo}/branches`),
 };

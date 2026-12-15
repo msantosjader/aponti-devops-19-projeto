@@ -96,3 +96,60 @@ def test_server_app_deploy_and_rollback_flow():
     logs = client.get(f"/api/v1/apps/{app_data['id']}/logs")
     assert logs.status_code == 200
     assert len(logs.json()["lines"]) >= 3
+
+
+def test_github_connect_list_and_prepare_pr(monkeypatch):
+    monkeypatch.setattr("app.services.github.get_user", lambda token: {"login": "octocat"})
+    monkeypatch.setattr(
+        "app.services.github.list_repos",
+        lambda token: [
+            {"full_name": "terabits/api-demo", "default_branch": "main", "private": False}
+        ],
+    )
+    monkeypatch.setattr(
+        "app.services.github.prepare_repo_pr",
+        lambda token, **kwargs: {
+            "number": 42,
+            "url": "https://github.com/terabits/api-demo/pull/42",
+            "branch": kwargs["head_branch"],
+        },
+    )
+
+    connect = client.post("/api/v1/github/connect", json={"token": "fake-token-for-unit-test"})
+    assert connect.status_code == 200
+    assert connect.json()["connected"] is True
+    assert connect.json()["login"] == "octocat"
+    assert "token" not in connect.json()
+
+    repos = client.get("/api/v1/github/repos")
+    assert repos.status_code == 200
+    assert repos.json()[0]["full_name"] == "terabits/api-demo"
+
+    server = client.post(
+        "/api/v1/servers",
+        json={
+            "name": "vps-gh-test",
+            "host": "203.0.113.20",
+            "port": 22,
+            "ssh_user": "ubuntu",
+            "ssh_key": "FAKE-SSH-KEY-FOR-TEST-ONLY",
+        },
+    ).json()
+    app_data = client.post(
+        "/api/v1/apps",
+        json={
+            "name": "api-demo",
+            "repo_full_name": "terabits/api-demo",
+            "branch": "main",
+            "cookbook_id": "fastapi-python",
+            "server_id": server["id"],
+        },
+    ).json()
+
+    pr = client.post(f"/api/v1/apps/{app_data['id']}/prepare-repo")
+    assert pr.status_code == 201
+    assert pr.json()["pr_number"] == 42
+
+    disconnect = client.delete("/api/v1/github/disconnect")
+    assert disconnect.status_code == 200
+    assert disconnect.json()["connected"] is False
