@@ -161,6 +161,7 @@ async def trigger_deploy(app_id: str, request: DeployRequest):
         env_vars=env_vars,
         image_tag=request.image_tag.strip() if request.image_tag else None,
         cookbook_files=cookbook_files,
+        github_token=store.github_token,
     )
     ok = bool(result["ok"])
     deployment = store.create_deployment(

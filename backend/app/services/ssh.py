@@ -121,6 +121,7 @@ def deploy_build_on_vps(
     env_vars: dict[str, str],
     image_tag: str | None = None,
     cookbook_files: list[dict[str, str]] | None = None,
+    github_token: str | None = None,
 ) -> dict[str, object]:
     """Faz clone/pull na VPS, injeta arquivos do cookbook se faltarem, builda e sobe."""
     if not _SAFE_NAME_RE.match(app_name):
@@ -154,19 +155,32 @@ def deploy_build_on_vps(
             f"echo {shlex.quote(content_b64)} | base64 -d > {shlex.quote(target_file)}; fi"
         )
 
+    # Passa o token via header efêmero (nunca grava no .git/config nem exibe em logs).
+    git_auth_prefix = ""
+    auth_setup_lines: list[str] = []
+    if github_token:
+        basic = base64.b64encode(f"x-access-token:{github_token}".encode()).decode("ascii")
+        auth_setup_lines.append(
+            f"GIT_AUTH_HEADER=\"Authorization: Basic $(echo {shlex.quote(basic)} | tr -d '\\n')\""
+        )
+        git_auth_prefix = '-c "http.https://github.com/.extraheader=$GIT_AUTH_HEADER" '
+
     script = "\n".join(
         [
             "set -e",
             "command -v docker >/dev/null || { echo 'Docker não instalado na VPS.'; exit 1; }",
             "command -v git >/dev/null || { echo 'Git não instalado na VPS.'; exit 1; }",
+            *auth_setup_lines,
             f"mkdir -p {shlex.quote(app_dir)}",
             f"if [ ! -d {shlex.quote(app_dir)}/.git ]; then",
-            f"  git clone --depth 1 -b {shlex.quote(branch)} "
+            f"  git {git_auth_prefix}clone --depth 1 -b {shlex.quote(branch)} "
             f"{shlex.quote(repo_url)} {shlex.quote(app_dir)}",
             "else",
-            f"  git -C {shlex.quote(app_dir)} fetch --depth 1 origin {shlex.quote(branch)}",
+            f"  git {git_auth_prefix}-C {shlex.quote(app_dir)} "
+            f"fetch --depth 1 origin {shlex.quote(branch)}",
             f"  git -C {shlex.quote(app_dir)} checkout -B {shlex.quote(branch)} FETCH_HEAD",
             "fi",
+            "unset GIT_AUTH_HEADER",
             *inject_lines,
             f"TAG={requested_tag}",
             f'if [ -z "$TAG" ]; then '
@@ -199,6 +213,8 @@ def deploy_build_on_vps(
         timeout=300,
     )
     combined = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
+    if github_token:
+        combined = [line.replace(github_token, "***") for line in combined]
     resolved_tag = image_tag or "latest"
     container_ok = code == 0
     for line in combined:
