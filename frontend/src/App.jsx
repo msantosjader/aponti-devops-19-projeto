@@ -936,6 +936,11 @@ function App() {
   };
 
   const selectedApp = apps.find((item) => item.id === selectedAppId) || null;
+  const getAppUrl = (appItem) => {
+    const srv = servers.find((item) => item.id === appItem?.server_id);
+    return srv ? `http://${srv.host}:${appItem.port}` : null;
+  };
+  const selectedAppUrl = selectedApp ? getAppUrl(selectedApp) : null;
   const deployments = selectedAppId ? deploymentsByApp[selectedAppId] || [] : [];
   const logs = selectedAppId ? logsByApp[selectedAppId] || [] : [];
   const githubOwners = Array.from(
@@ -1586,6 +1591,16 @@ function App() {
                           </td>
                           <td>
                             <div className="row-actions">
+                              {item.status === 'healthy' && getAppUrl(item) && (
+                                <a
+                                  className="btn btn-primary"
+                                  href={getAppUrl(item)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  Abrir
+                                </a>
+                              )}
                               <button
                                 className="btn"
                                 type="button"
@@ -1630,6 +1645,16 @@ function App() {
                     {deploying && <span className="spinner" />}
                     {deploying ? 'Buildando na VPS...' : 'Disparar deploy'}
                   </button>
+                  {selectedApp.status === 'healthy' && selectedAppUrl && (
+                    <a
+                      className="btn"
+                      href={selectedAppUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Abrir site ↗
+                    </a>
+                  )}
                   <button
                     className="btn btn-danger-ghost"
                     type="button"

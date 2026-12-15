@@ -358,6 +358,7 @@ code {
   cursor: pointer;
   font-size: 0.86rem;
   font-weight: 550;
+  text-decoration: none;
   transition:
     background 0.15s ease,
     border-color 0.15s ease,
