@@ -950,6 +950,25 @@ function App() {
     githubOwnerFilter === 'all'
       ? githubRepos
       : githubRepos.filter((repo) => repo.full_name.startsWith(`${githubOwnerFilter}/`));
+  const suggestFreePort = (serverId, preferredPort) => {
+    const base = Number(preferredPort) || 8080;
+    const srv = servers.find((item) => item.id === serverId);
+    const used = new Set(
+      apps.filter((item) => !serverId || item.server_id === serverId).map((item) => Number(item.port))
+    );
+    if (srv && (srv.host === '127.0.0.1' || srv.host === 'localhost')) {
+      used.add(8000);
+      used.add(5173);
+    }
+    let candidate = base;
+    while (used.has(candidate) && candidate < 65535) {
+      candidate += 1;
+    }
+    return candidate;
+  };
+  const selectedCookbook = cookbooks.find((cb) => cb.id === appForm.cookbook_id);
+  const suggestedPort = suggestFreePort(appForm.server_id, selectedCookbook?.default_port || 8080);
+
   const onlineServersCount = servers.filter((srv) => srv.status === 'online').length;
 
   return (
@@ -1525,10 +1544,21 @@ function App() {
                     type="number"
                     min="1"
                     max="65535"
-                    placeholder="Usa o padrão do cookbook"
+                    placeholder={`Sugerida: ${suggestedPort}`}
                     value={appForm.port}
                     onChange={(e) => setAppForm({ ...appForm, port: e.target.value })}
                   />
+                  <span className="hint">
+                    Porta livre sugerida:{' '}
+                    <button
+                      type="button"
+                      className="btn btn-chip"
+                      style={{ padding: '0.1rem 0.45rem', marginLeft: '0.2rem' }}
+                      onClick={() => setAppForm((prev) => ({ ...prev, port: String(suggestedPort) }))}
+                    >
+                      Usar {suggestedPort}
+                    </button>
+                  </span>
                 </div>
               </div>
               <div className="row-actions">
