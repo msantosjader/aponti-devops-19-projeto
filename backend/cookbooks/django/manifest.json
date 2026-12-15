@@ -1,0 +1,15 @@
+{
+  "id": "django",
+  "name": "Django (Python)",
+  "stack": "Python 3.13 + Django + Gunicorn",
+  "description": "Container Django com usuário não-root, coleta de arquivos estáticos, publicação no GHCR e health check.",
+  "default_port": 8000,
+  "default_healthcheck_path": "/health",
+  "default_runtime_version": "3.13",
+  "files": [
+    { "template": "Dockerfile.tpl", "output": "Dockerfile", "purpose": "Empacota a aplicação Django com usuário não-root." },
+    { "template": "dockerignore.tpl", "output": ".dockerignore", "purpose": "Evita enviar .env, .venv, bancos locais e __pycache__ para o build." },
+    { "template": "docker-compose.yml.tpl", "output": "docker-compose.yml", "purpose": "Sobe a imagem do GHCR na VPS com health check." },
+    { "template": "github-deploy.yml.tpl", "output": ".github/workflows/deploy.yml", "purpose": "Roda verificações/testes, publica no GHCR e aciona o Trilho." }
+  ]
+}

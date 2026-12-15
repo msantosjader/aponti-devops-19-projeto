@@ -27,6 +27,8 @@ def test_list_and_preview_cookbooks():
     ids = [item["id"] for item in response.json()]
     assert "fastapi-python" in ids
     assert "react-vite" in ids
+    assert "nextjs" in ids
+    assert "django" in ids
 
     preview = client.post(
         "/api/v1/cookbooks/fastapi-python/preview",

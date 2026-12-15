@@ -1,0 +1,15 @@
+{
+  "id": "nextjs",
+  "name": "Next.js (Node.js)",
+  "stack": "Node.js + Next.js",
+  "description": "Build multi-stage de aplicação Next.js com usuário não-root, publicação no GHCR e health check.",
+  "default_port": 3000,
+  "default_healthcheck_path": "/",
+  "default_runtime_version": "22",
+  "files": [
+    { "template": "Dockerfile.tpl", "output": "Dockerfile", "purpose": "Compila e executa a aplicação Next.js sem privilégios de root." },
+    { "template": "dockerignore.tpl", "output": ".dockerignore", "purpose": "Evita enviar node_modules, .next e .env para o build." },
+    { "template": "docker-compose.yml.tpl", "output": "docker-compose.yml", "purpose": "Sobe a imagem do GHCR na VPS com health check." },
+    { "template": "github-deploy.yml.tpl", "output": ".github/workflows/deploy.yml", "purpose": "Roda lint/build, publica no GHCR e aciona o Trilho." }
+  ]
+}

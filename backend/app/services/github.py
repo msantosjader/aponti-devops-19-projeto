@@ -124,14 +124,7 @@ def _detect_stack_in_dir(
             if "test" not in scripts:
                 warnings.append(f"Nenhum script 'test' em {rel}package.json.")
             if "next" in deps:
-                return (
-                    "Next.js (Node.js)",
-                    None,
-                    [
-                        *warnings,
-                        "Cookbook 'nextjs' ainda não existe no catálogo.",
-                    ],
-                )
+                return "Next.js (Node.js)", "nextjs", warnings
             if "vite" in deps or "react" in deps:
                 return "React / Vite (Node.js)", "react-vite", warnings
             if "@nestjs/core" in deps:
@@ -164,7 +157,7 @@ def _detect_stack_in_dir(
         if "fastapi" in combined:
             return "Python / FastAPI", "fastapi-python", warnings
         if "django" in combined:
-            return "Python / Django", None, warnings
+            return "Python / Django", "django", warnings
         if "flask" in combined:
             return "Python / Flask", None, warnings
         return "Python", None, warnings
