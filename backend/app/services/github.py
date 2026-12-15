@@ -100,8 +100,89 @@ def _get_file_text(token: str, owner: str, repo: str, path: str, branch: str) ->
     return base64.b64decode(raw_b64).decode("utf-8", errors="replace")
 
 
+def _detect_stack_in_dir(
+    token: str,
+    owner: str,
+    repo: str,
+    branch: str,
+    prefix: str,
+    names: set[str],
+) -> tuple[str | None, str | None, list[str]]:
+    """Detecta stack em um diretório (raiz ou subpasta de monorepo)."""
+    rel = f"{prefix}/" if prefix else ""
+    warnings: list[str] = []
+
+    if "package.json" in names:
+        raw = _get_file_text(token, owner, repo, f"{rel}package.json", branch)
+        if raw:
+            try:
+                pkg = json.loads(raw)
+            except json.JSONDecodeError:
+                pkg = {}
+            deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+            scripts = pkg.get("scripts", {})
+            if "test" not in scripts:
+                warnings.append(f"Nenhum script 'test' em {rel}package.json.")
+            if "next" in deps:
+                return (
+                    "Next.js (Node.js)",
+                    None,
+                    [
+                        *warnings,
+                        "Cookbook 'nextjs' ainda não existe no catálogo.",
+                    ],
+                )
+            if "vite" in deps or "react" in deps:
+                return "React / Vite (Node.js)", "react-vite", warnings
+            if "@nestjs/core" in deps:
+                return (
+                    "Node.js / NestJS",
+                    None,
+                    [
+                        *warnings,
+                        "Cookbook 'node-nestjs' ainda não existe no catálogo.",
+                    ],
+                )
+            if "astro" in deps:
+                return "Astro (Node.js)", None, warnings
+            if "express" in deps:
+                return "Node.js / Express", None, warnings
+            return "Node.js", None, warnings
+
+    if "pyproject.toml" in names or "requirements.txt" in names:
+        pyproject_raw = (
+            _get_file_text(token, owner, repo, f"{rel}pyproject.toml", branch)
+            if "pyproject.toml" in names
+            else ""
+        )
+        requirements_raw = (
+            _get_file_text(token, owner, repo, f"{rel}requirements.txt", branch)
+            if "requirements.txt" in names
+            else ""
+        )
+        combined = f"{pyproject_raw or ''}\n{requirements_raw or ''}".lower()
+        if "fastapi" in combined:
+            return "Python / FastAPI", "fastapi-python", warnings
+        if "django" in combined:
+            return "Python / Django", None, warnings
+        if "flask" in combined:
+            return "Python / Flask", None, warnings
+        return "Python", None, warnings
+
+    if "pom.xml" in names or "build.gradle" in names:
+        return "Java (Maven/Gradle)", None, ["Cookbook 'java-spring' ainda não existe no catálogo."]
+    if "go.mod" in names:
+        return "Go", None, warnings
+    if "composer.json" in names or "wp-config.php" in names or "wp-content" in names:
+        return "PHP / WordPress", None, warnings
+    if "index.html" in names and not prefix:
+        return "HTML estático", "react-vite", warnings
+
+    return None, None, []
+
+
 def analyze_repo(token: str, owner: str, repo: str, branch: str) -> dict[str, Any]:
-    """Inspeciona manifestos do repositório (sem IA) e sugere o cookbook adequado."""
+    """Inspeciona manifestos da raiz e subpastas comuns (sem IA) e sugere cookbook."""
     safe_owner = quote(owner, safe="")
     safe_repo = quote(repo, safe="")
     safe_branch = quote(branch, safe="/")
@@ -119,6 +200,12 @@ def analyze_repo(token: str, owner: str, repo: str, branch: str) -> dict[str, An
             raise
 
     root_files = {item["name"] for item in entries if isinstance(item, dict) and "name" in item}
+    root_dirs = [
+        item["name"]
+        for item in entries
+        if isinstance(item, dict) and item.get("type") == "dir" and "name" in item
+    ]
+
     existing_infra: list[str] = []
     for candidate in ("Dockerfile", ".dockerignore", "docker-compose.yml", "nginx.conf"):
         if candidate in root_files:
@@ -128,45 +215,43 @@ def analyze_repo(token: str, owner: str, repo: str, branch: str) -> dict[str, An
     if workflow_text is not None:
         existing_infra.append(".github/workflows/deploy.yml")
 
-    detected_stack = "Desconhecida"
-    suggested_cookbook: str | None = None
-    warnings: list[str] = []
+    detected_stack, suggested_cookbook, warnings = _detect_stack_in_dir(
+        token, owner, repo, branch, "", root_files
+    )
 
-    package_json_raw = _get_file_text(token, owner, repo, "package.json", branch)
-    if package_json_raw:
-        try:
-            pkg = json.loads(package_json_raw)
-        except json.JSONDecodeError:
-            pkg = {}
-        deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
-        if "vite" in deps or "react" in deps:
-            detected_stack = "React / Vite (Node.js)"
-            suggested_cookbook = "react-vite"
-        elif "@nestjs/core" in deps:
-            detected_stack = "Node.js / NestJS"
-            warnings.append("Cookbook 'node-nestjs' ainda não existe no catálogo.")
+    # Se não achou na raiz (comum em monorepos ou apps com docker-compose), olha 1º nível.
+    found_parts: list[str] = []
+    if detected_stack is None:
+        skip = {".git", ".github", "docs", "scripts", "tests", "infra", "nginx"}
+        candidates = [d for d in root_dirs if d not in skip and not d.startswith(".")][:6]
+        for sub in candidates:
+            sub_safe = quote(sub, safe="")
+            try:
+                sub_entries = _request(
+                    "GET",
+                    f"/repos/{safe_owner}/{safe_repo}/contents/{sub_safe}?ref={safe_branch}",
+                    token,
+                )
+            except GitHubError:
+                continue
+            sub_names = {
+                item["name"] for item in sub_entries if isinstance(item, dict) and "name" in item
+            }
+            sub_stack, sub_cb, sub_warnings = _detect_stack_in_dir(
+                token, owner, repo, branch, sub, sub_names
+            )
+            if sub_stack:
+                found_parts.append(f"{sub}/: {sub_stack}")
+                if suggested_cookbook is None and sub_cb:
+                    suggested_cookbook = sub_cb
+                warnings.extend(sub_warnings)
+
+        if found_parts:
+            detected_stack = "Monorepo (" + " + ".join(found_parts) + ")"
+        elif "docker-compose.yml" in root_files:
+            detected_stack = "Docker Compose (manifesto na raiz sem app detectado)"
         else:
-            detected_stack = "Node.js"
-            warnings.append("Nenhum cookbook específico para esta variante Node.js ainda.")
-
-        scripts = pkg.get("scripts", {})
-        if "test" not in scripts:
-            warnings.append("Nenhum script 'test' encontrado em package.json.")
-
-    pyproject_raw = _get_file_text(token, owner, repo, "pyproject.toml", branch)
-    requirements_raw = _get_file_text(token, owner, repo, "requirements.txt", branch)
-    if suggested_cookbook is None and (pyproject_raw or requirements_raw):
-        combined = f"{pyproject_raw or ''}\n{requirements_raw or ''}".lower()
-        if "fastapi" in combined:
-            detected_stack = "Python / FastAPI"
-            suggested_cookbook = "fastapi-python"
-        else:
-            detected_stack = "Python"
-            warnings.append("Nenhum cookbook específico para esta stack Python ainda.")
-
-    if detected_stack == "Desconhecida" and "pom.xml" in root_files:
-        detected_stack = "Java / Maven"
-        warnings.append("Cookbook 'java-spring' ainda não existe no catálogo.")
+            detected_stack = "Desconhecida"
 
     if existing_infra:
         joined = ", ".join(existing_infra)

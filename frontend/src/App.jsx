@@ -212,6 +212,7 @@ function App() {
   const [githubOwnerFilter, setGithubOwnerFilter] = useState('all');
   const [lastPrUrl, setLastPrUrl] = useState(null);
   const [repoAnalysis, setRepoAnalysis] = useState(null);
+  const [analyzingRepo, setAnalyzingRepo] = useState(false);
   const [envForm, setEnvForm] = useState({ key: '', value: '', kind: 'runtime' });
   const [generatedWebhookToken, setGeneratedWebhookToken] = useState(null);
 
@@ -607,25 +608,32 @@ function App() {
     }
   };
 
-  const handleAnalyzeRepo = async () => {
-    if (!appForm.repo_full_name.includes('/')) return;
+  const runRepoAnalysis = async (fullName, branchName) => {
+    if (!fullName || !fullName.includes('/')) return;
     setFeedback(null);
     setRepoAnalysis(null);
     if (demoMode) {
       showError(new Error('Suba o backend e conecte o GitHub para analisar o repositório.'));
       return;
     }
-    const [owner, repo] = appForm.repo_full_name.split('/', 2);
+    const [owner, repo] = fullName.split('/', 2);
+    setAnalyzingRepo(true);
     try {
-      const result = await api.githubAnalyzeRepo(owner, repo, appForm.branch || 'main');
+      const result = await api.githubAnalyzeRepo(owner, repo, branchName || 'main');
       setRepoAnalysis(result);
-      if (result.suggested_cookbook) {
-        setAppForm((prev) => ({ ...prev, cookbook_id: result.suggested_cookbook }));
-      }
-      showOk(`Stack detectada: ${result.detected_stack}.`);
+      setAppForm((prev) => ({
+        ...prev,
+        cookbook_id: result.suggested_cookbook || prev.cookbook_id,
+      }));
     } catch (err) {
       showError(err);
+    } finally {
+      setAnalyzingRepo(false);
     }
+  };
+
+  const handleAnalyzeRepo = async () => {
+    await runRepoAnalysis(appForm.repo_full_name, appForm.branch || 'main');
   };
 
   const handleSaveEnv = async (event) => {
@@ -932,18 +940,8 @@ function App() {
             </div>
 
             <form className="card" onSubmit={handleCreateApp}>
-              <h3>Cadastrar aplicação</h3>
+              <h3>1. Selecionar repositório</h3>
               <div className="grid-2">
-                <div className="field">
-                  <label htmlFor="app-name">Nome (slug)</label>
-                  <input
-                    id="app-name"
-                    required
-                    placeholder="portal-cliente"
-                    value={appForm.name}
-                    onChange={(e) => setAppForm({ ...appForm, name: e.target.value })}
-                  />
-                </div>
                 <div className="field">
                   <label htmlFor="app-repo">Repositório GitHub (org/repo)</label>
                   {filteredGithubRepos.length > 0 ? (
@@ -952,14 +950,21 @@ function App() {
                       required
                       value={appForm.repo_full_name}
                       onChange={(e) => {
-                        const selected = filteredGithubRepos.find(
-                          (r) => r.full_name === e.target.value
-                        );
-                        setAppForm({
-                          ...appForm,
-                          repo_full_name: e.target.value,
-                          branch: selected?.default_branch || appForm.branch,
-                        });
+                        const value = e.target.value;
+                        const selected = filteredGithubRepos.find((r) => r.full_name === value);
+                        const nextBranch = selected?.default_branch || 'main';
+                        const slug = value ? value.split('/')[1].toLowerCase() : '';
+                        setAppForm((prev) => ({
+                          ...prev,
+                          repo_full_name: value,
+                          branch: nextBranch,
+                          name: prev.name || slug,
+                        }));
+                        if (value) {
+                          runRepoAnalysis(value, nextBranch);
+                        } else {
+                          setRepoAnalysis(null);
+                        }
                       }}
                     >
                       <option value="">Selecione um repositório</option>
@@ -980,6 +985,56 @@ function App() {
                       }
                     />
                   )}
+                </div>
+                <div className="field">
+                  <label htmlFor="app-branch">Branch</label>
+                  <input
+                    id="app-branch"
+                    required
+                    value={appForm.branch}
+                    onChange={(e) => setAppForm({ ...appForm, branch: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              {analyzingRepo && (
+                <div className="analyzing-box" role="status">
+                  <span className="spinner" aria-hidden="true" />
+                  Analisando manifestos do repositório...
+                </div>
+              )}
+
+              {!analyzingRepo && repoAnalysis && (
+                <div className="card" style={{ marginTop: '0.5rem', marginBottom: '0.9rem' }}>
+                  <strong>Análise (sem IA):</strong> {repoAnalysis.detected_stack}
+                  {repoAnalysis.suggested_cookbook && (
+                    <div className="hint">
+                      Cookbook sugerido: <code>{repoAnalysis.suggested_cookbook}</code>
+                    </div>
+                  )}
+                  {repoAnalysis.warnings.length > 0 && (
+                    <ul className="plain-list" style={{ marginTop: '0.4rem' }}>
+                      {repoAnalysis.warnings.map((w) => (
+                        <li key={w} className="hint">
+                          {w}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              <h3 style={{ marginTop: '0.75rem' }}>2. Configurar aplicação</h3>
+              <div className="grid-2">
+                <div className="field">
+                  <label htmlFor="app-name">Nome (slug)</label>
+                  <input
+                    id="app-name"
+                    required
+                    placeholder="portal-cliente"
+                    value={appForm.name}
+                    onChange={(e) => setAppForm({ ...appForm, name: e.target.value })}
+                  />
                 </div>
                 <div className="field">
                   <label htmlFor="app-cookbook">Cookbook</label>
@@ -1015,15 +1070,6 @@ function App() {
                   )}
                 </div>
                 <div className="field">
-                  <label htmlFor="app-branch">Branch</label>
-                  <input
-                    id="app-branch"
-                    required
-                    value={appForm.branch}
-                    onChange={(e) => setAppForm({ ...appForm, branch: e.target.value })}
-                  />
-                </div>
-                <div className="field">
                   <label htmlFor="app-port">Porta (opcional)</label>
                   <input
                     id="app-port"
@@ -1047,31 +1093,16 @@ function App() {
                 <button
                   className="btn"
                   type="button"
-                  disabled={!githubStatus.connected || !appForm.repo_full_name.includes('/')}
+                  disabled={
+                    analyzingRepo ||
+                    !githubStatus.connected ||
+                    !appForm.repo_full_name.includes('/')
+                  }
                   onClick={handleAnalyzeRepo}
                 >
-                  Analisar repositório
+                  {analyzingRepo ? 'Analisando...' : 'Reanalisar repositório'}
                 </button>
               </div>
-              {repoAnalysis && (
-                <div className="card" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
-                  <strong>Análise (sem IA):</strong> {repoAnalysis.detected_stack}
-                  {repoAnalysis.suggested_cookbook && (
-                    <div className="hint">
-                      Cookbook sugerido: <code>{repoAnalysis.suggested_cookbook}</code>
-                    </div>
-                  )}
-                  {repoAnalysis.warnings.length > 0 && (
-                    <ul className="plain-list" style={{ marginTop: '0.4rem' }}>
-                      {repoAnalysis.warnings.map((w) => (
-                        <li key={w} className="hint">
-                          {w}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
             </form>
 
             <div className="card">
