@@ -259,6 +259,16 @@ def analyze_repo(token: str, owner: str, repo: str, branch: str) -> dict[str, An
         else:
             detected_stack = "Desconhecida"
 
+    # Se não houve match hardcoded, tenta casar com cookbooks customizados do catálogo.
+    if suggested_cookbook is None and detected_stack != "Desconhecida":
+        from app.services.cookbooks import list_cookbooks
+
+        stack_norm = detected_stack.strip().lower()
+        for cb in list_cookbooks():
+            if cb.get("stack", "").strip().lower() == stack_norm:
+                suggested_cookbook = cb["id"]
+                break
+
     if existing_infra:
         joined = ", ".join(existing_infra)
         warnings.append(f"Arquivos já existentes serão atualizados no PR: {joined}.")
