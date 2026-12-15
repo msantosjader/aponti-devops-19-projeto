@@ -2,26 +2,205 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from './services/api.js';
 
 const TABS = [
+  { id: 'about', label: 'Visão geral' },
   { id: 'apps', label: 'Aplicações' },
   { id: 'servers', label: 'Servidores (VPS)' },
   { id: 'cookbooks', label: 'Cookbooks' },
   { id: 'github', label: 'GitHub' },
 ];
 
+const DEMO_SERVERS = [
+  {
+    id: 'demo-srv-1',
+    name: 'oci-vps-teste',
+    host: '203.0.113.10',
+    port: 22,
+    ssh_user: 'ubuntu',
+    has_ssh_key: true,
+    status: 'simulated_ok',
+  },
+];
+
+const DEMO_COOKBOOKS = [
+  {
+    id: 'fastapi-python',
+    name: 'FastAPI (Python)',
+    stack: 'Python 3.13 + FastAPI + Uvicorn',
+    default_port: 8000,
+    default_healthcheck_path: '/health',
+    files: [
+      {
+        output: 'Dockerfile',
+        purpose: 'Empacota a API sem privilégios de root.',
+        content: 'FROM python:3.13-slim\nWORKDIR /app\nUSER app\nEXPOSE 8000\nCMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]',
+      },
+      {
+        output: 'docker-compose.yml',
+        purpose: 'Sobe a imagem do GHCR na VPS com health check.',
+        content: 'services:\n  api-demo:\n    image: ghcr.io/terabits/api-demo:latest\n    ports:\n      - "8000:8000"\n    restart: unless-stopped',
+      },
+      {
+        output: '.github/workflows/deploy.yml',
+        purpose: 'Testa, publica a imagem no GHCR e aciona o Trilho.',
+        content: 'on:\n  push:\n    branches: [main]\njobs:\n  build-and-push:\n    runs-on: ubuntu-24.04',
+      },
+    ],
+  },
+  {
+    id: 'react-vite',
+    name: 'React + Vite',
+    stack: 'Node.js + Vite + Nginx Alpine',
+    default_port: 8080,
+    default_healthcheck_path: '/health',
+    files: [
+      {
+        output: 'Dockerfile',
+        purpose: 'Compila o front-end e serve o build com Nginx não-root.',
+        content: 'FROM node:22-alpine AS builder\nRUN npm ci && npm run build\nFROM nginx:stable-alpine\nUSER appuser\nEXPOSE 8080',
+      },
+      {
+        output: 'nginx.conf',
+        purpose: 'Configura fallback SPA e endpoint /health.',
+        content: 'server {\n  listen 8080;\n  location = /health { return 200 "ok"; }\n  location / { try_files $uri $uri/ /index.html; }\n}',
+      },
+    ],
+  },
+];
+
+const DEMO_APPS = [
+  {
+    id: 'demo-app-1',
+    name: 'portal-cliente',
+    repo_full_name: 'terabits/portal-cliente',
+    branch: 'main',
+    cookbook_id: 'react-vite',
+    server_id: 'demo-srv-1',
+    port: 8080,
+    healthcheck_path: '/health',
+    active_tag: 'sha-9f4c21a',
+    status: 'healthy',
+    env_keys: ['VITE_API_URL'],
+  },
+];
+
+const DEMO_DEPLOYMENTS = {
+  'demo-app-1': [
+    {
+      id: 'demo-dep-2',
+      app_id: 'demo-app-1',
+      image_tag: 'sha-9f4c21a',
+      action: 'deploy',
+      status: 'healthy',
+      healthcheck_http: 200,
+    },
+    {
+      id: 'demo-dep-1',
+      app_id: 'demo-app-1',
+      image_tag: 'sha-3d81b02',
+      action: 'deploy',
+      status: 'healthy',
+      healthcheck_http: 200,
+    },
+  ],
+};
+
+const DEMO_LOGS = {
+  'demo-app-1': [
+    '[demo] Aplicação "portal-cliente" cadastrada.',
+    '[demo] Pull de ghcr.io/terabits/portal-cliente:sha-9f4c21a concluído.',
+    '[demo] Health check /health -> HTTP 200.',
+  ],
+};
+
 function StatusBadge({ status }) {
   const isOk = status === 'healthy' || status === 'simulated_ok' || status === 'online';
   return <span className={`badge ${isOk ? 'badge-ok' : ''}`}>{status}</span>;
 }
 
+function OverviewPage({ onNavigate }) {
+  return (
+    <>
+      <div className="page-header">
+        <h2>Trilho — visão geral</h2>
+      </div>
+
+      <div className="card">
+        <h3>O problema que resolvemos</h3>
+        <p>
+          Pelo briefing da Terabits, a empresa já tem VPS Ubuntu 24.04, Docker, GitHub e GHCR, mas
+          parte do deploy ainda é manual. Isso gera falta de padrão entre projetos, risco de erro em
+          atualizações e dificuldade para voltar uma versão quando algo quebra.
+        </p>
+      </div>
+
+      <div className="card">
+        <h3>Como funciona em 4 passos</h3>
+        <ol className="steps-list">
+          <li>
+            <strong>Conectar a VPS:</strong> cadastra host, usuário e chave SSH (nunca exibida
+            depois do envio) e valida conexão e Docker.
+          </li>
+          <li>
+            <strong>Escolher o cookbook:</strong> seleciona a receita da stack (ex.: FastAPI ou
+            React + Vite) com <code>Dockerfile</code>, <code>docker-compose.yml</code> e workflow do
+            GitHub Actions.
+          </li>
+          <li>
+            <strong>Preparar o repositório:</strong> revisa o preview dos arquivos e abre um PR no
+            repositório para publicar imagens no GHCR.
+          </li>
+          <li>
+            <strong>Deploy, logs e rollback:</strong> acompanha o histórico de tags, lê logs do
+            container, valida o health check e reverte para uma tag anterior com confirmação.
+          </li>
+        </ol>
+        <div className="row-actions" style={{ marginTop: '0.75rem' }}>
+          <button className="btn btn-primary" type="button" onClick={() => onNavigate('apps')}>
+            Abrir aplicações
+          </button>
+          <button className="btn" type="button" onClick={() => onNavigate('cookbooks')}>
+            Ver cookbooks
+          </button>
+        </div>
+      </div>
+
+      <div className="grid-2">
+        <div className="card">
+          <h3>Dentro do MVP</h3>
+          <ul className="plain-list">
+            <li>Servidores VPS via SSH (ex.: OCI Ubuntu 24.04)</li>
+            <li>Cookbooks iniciais: FastAPI e React + Vite</li>
+            <li>Deploy via GHCR e health check pós-deploy</li>
+            <li>Histórico, logs e rollback por tag</li>
+            <li>Variáveis de ambiente (chaves separadas dos valores)</li>
+          </ul>
+        </div>
+
+        <div className="card">
+          <h3>Fica para depois</h3>
+          <ul className="plain-list">
+            <li>Cookbooks de Node/NestJS e Java/Spring Boot</li>
+            <li>GitHub App (substituindo token fine-grained)</li>
+            <li>SQLite/Postgres e criptografia Fernet em produção</li>
+            <li>Revisão opcional da stack com IA (ex.: DeepSeek)</li>
+            <li>Métricas Prometheus/Grafana</li>
+          </ul>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function App() {
-  const [tab, setTab] = useState('apps');
+  const [tab, setTab] = useState('about');
   const [apiOnline, setApiOnline] = useState(null);
+  const [demoMode, setDemoMode] = useState(false);
   const [servers, setServers] = useState([]);
   const [cookbooks, setCookbooks] = useState([]);
   const [apps, setApps] = useState([]);
   const [selectedAppId, setSelectedAppId] = useState(null);
-  const [deployments, setDeployments] = useState([]);
-  const [logs, setLogs] = useState([]);
+  const [deploymentsByApp, setDeploymentsByApp] = useState({});
+  const [logsByApp, setLogsByApp] = useState({});
   const [feedback, setFeedback] = useState(null);
 
   const [serverForm, setServerForm] = useState({
@@ -53,10 +232,27 @@ function App() {
   const showError = (err) => setFeedback({ type: 'error', text: err.message });
   const showOk = (text) => setFeedback({ type: 'ok', text });
 
+  const enableDemo = useCallback(() => {
+    setDemoMode(true);
+    setApiOnline(false);
+    setServers(DEMO_SERVERS);
+    setCookbooks(DEMO_COOKBOOKS);
+    setApps(DEMO_APPS);
+    setDeploymentsByApp(DEMO_DEPLOYMENTS);
+    setLogsByApp(DEMO_LOGS);
+    setSelectedAppId('demo-app-1');
+    setAppForm((prev) => ({
+      ...prev,
+      cookbook_id: 'fastapi-python',
+      server_id: DEMO_SERVERS[0].id,
+    }));
+  }, []);
+
   const loadAll = useCallback(async () => {
     try {
       await api.health();
       setApiOnline(true);
+      setDemoMode(false);
       const [srv, cbs, appList] = await Promise.all([
         api.listServers(),
         api.listCookbooks(),
@@ -70,29 +266,27 @@ function App() {
         cookbook_id: prev.cookbook_id || cbs[0]?.id || '',
         server_id: prev.server_id || srv[0]?.id || '',
       }));
-    } catch (err) {
-      setApiOnline(false);
-      showError(err);
+    } catch {
+      enableDemo();
     }
-  }, []);
+  }, [enableDemo]);
 
-  const loadAppDetails = useCallback(async (appId) => {
-    if (!appId) {
-      setDeployments([]);
-      setLogs([]);
-      return;
-    }
-    try {
-      const [deploys, logRes] = await Promise.all([
-        api.listDeployments(appId),
-        api.getLogs(appId),
-      ]);
-      setDeployments(deploys);
-      setLogs(logRes.lines);
-    } catch (err) {
-      showError(err);
-    }
-  }, []);
+  const loadAppDetails = useCallback(
+    async (appId) => {
+      if (!appId || demoMode) return;
+      try {
+        const [deploys, logRes] = await Promise.all([
+          api.listDeployments(appId),
+          api.getLogs(appId),
+        ]);
+        setDeploymentsByApp((prev) => ({ ...prev, [appId]: deploys }));
+        setLogsByApp((prev) => ({ ...prev, [appId]: logRes.lines }));
+      } catch (err) {
+        showError(err);
+      }
+    },
+    [demoMode]
+  );
 
   useEffect(() => {
     loadAll();
@@ -105,6 +299,21 @@ function App() {
   const handleCreateServer = async (event) => {
     event.preventDefault();
     setFeedback(null);
+    if (demoMode) {
+      const created = {
+        id: `demo-srv-${Date.now()}`,
+        name: serverForm.name,
+        host: serverForm.host,
+        port: Number(serverForm.port),
+        ssh_user: serverForm.ssh_user,
+        has_ssh_key: true,
+        status: 'untested',
+      };
+      setServers((prev) => [...prev, created]);
+      setServerForm({ name: '', host: '', port: 22, ssh_user: 'ubuntu', ssh_key: '' });
+      showOk('Servidor adicionado em modo demo.');
+      return;
+    }
     try {
       await api.createServer({
         ...serverForm,
@@ -120,6 +329,13 @@ function App() {
 
   const handleTestServer = async (serverId) => {
     setFeedback(null);
+    if (demoMode) {
+      setServers((prev) =>
+        prev.map((srv) => (srv.id === serverId ? { ...srv, status: 'simulated_ok' } : srv))
+      );
+      showOk('Teste concluído em modo demo.');
+      return;
+    }
     try {
       const res = await api.testServer(serverId);
       await loadAll();
@@ -132,6 +348,32 @@ function App() {
   const handleCreateApp = async (event) => {
     event.preventDefault();
     setFeedback(null);
+    if (demoMode) {
+      const cb = cookbooks.find((item) => item.id === appForm.cookbook_id);
+      const created = {
+        id: `demo-app-${Date.now()}`,
+        name: appForm.name,
+        repo_full_name: appForm.repo_full_name,
+        branch: appForm.branch,
+        cookbook_id: appForm.cookbook_id,
+        server_id: appForm.server_id,
+        port: appForm.port ? Number(appForm.port) : cb?.default_port || 8000,
+        healthcheck_path: cb?.default_healthcheck_path || '/health',
+        active_tag: null,
+        status: 'configured',
+        env_keys: [],
+      };
+      setApps((prev) => [...prev, created]);
+      setLogsByApp((prev) => ({
+        ...prev,
+        [created.id]: [`[demo] Aplicação "${created.name}" cadastrada.`],
+      }));
+      setDeploymentsByApp((prev) => ({ ...prev, [created.id]: [] }));
+      setAppForm((prev) => ({ ...prev, name: '', repo_full_name: '', port: '' }));
+      setSelectedAppId(created.id);
+      showOk(`Aplicação "${created.name}" criada em modo demo.`);
+      return;
+    }
     try {
       const created = await api.createApp({
         ...appForm,
@@ -150,8 +392,39 @@ function App() {
     event.preventDefault();
     if (!selectedAppId || !deployTag.trim()) return;
     setFeedback(null);
+    const tag = deployTag.trim();
+    if (demoMode) {
+      const dep = {
+        id: `demo-dep-${Date.now()}`,
+        app_id: selectedAppId,
+        image_tag: tag,
+        action: 'deploy',
+        status: 'healthy',
+        healthcheck_http: 200,
+      };
+      setDeploymentsByApp((prev) => ({
+        ...prev,
+        [selectedAppId]: [dep, ...(prev[selectedAppId] || [])],
+      }));
+      setApps((prev) =>
+        prev.map((item) =>
+          item.id === selectedAppId ? { ...item, active_tag: tag, status: 'healthy' } : item
+        )
+      );
+      setLogsByApp((prev) => ({
+        ...prev,
+        [selectedAppId]: [
+          ...(prev[selectedAppId] || []),
+          `[demo] DEPLOY iniciado para tag "${tag}".`,
+          '[demo] Health check -> HTTP 200.',
+        ],
+      }));
+      setDeployTag('');
+      showOk('Deploy registrado em modo demo.');
+      return;
+    }
     try {
-      await api.triggerDeploy(selectedAppId, deployTag.trim());
+      await api.triggerDeploy(selectedAppId, tag);
       setDeployTag('');
       await loadAll();
       await loadAppDetails(selectedAppId);
@@ -162,11 +435,39 @@ function App() {
   };
 
   const handleRollback = async (deployment) => {
-    const confirmed = window.confirm(
-      `Reverter para a tag "${deployment.image_tag}"?`
-    );
+    const confirmed = window.confirm(`Reverter para a tag "${deployment.image_tag}"?`);
     if (!confirmed) return;
     setFeedback(null);
+    if (demoMode) {
+      const dep = {
+        id: `demo-dep-${Date.now()}`,
+        app_id: selectedAppId,
+        image_tag: deployment.image_tag,
+        action: 'rollback',
+        status: 'healthy',
+        healthcheck_http: 200,
+      };
+      setDeploymentsByApp((prev) => ({
+        ...prev,
+        [selectedAppId]: [dep, ...(prev[selectedAppId] || [])],
+      }));
+      setApps((prev) =>
+        prev.map((item) =>
+          item.id === selectedAppId
+            ? { ...item, active_tag: deployment.image_tag, status: 'healthy' }
+            : item
+        )
+      );
+      setLogsByApp((prev) => ({
+        ...prev,
+        [selectedAppId]: [
+          ...(prev[selectedAppId] || []),
+          `[demo] ROLLBACK concluído para tag "${deployment.image_tag}".`,
+        ],
+      }));
+      showOk(`Rollback concluído para "${deployment.image_tag}" (modo demo).`);
+      return;
+    }
     try {
       await api.rollbackDeployment(deployment.id);
       await loadAll();
@@ -180,6 +481,11 @@ function App() {
   const handlePreviewCookbook = async (event) => {
     event.preventDefault();
     setFeedback(null);
+    if (demoMode) {
+      const cb = cookbooks.find((item) => item.id === previewState.cookbook_id);
+      setPreviewState((prev) => ({ ...prev, files: cb?.files || [] }));
+      return;
+    }
     try {
       const res = await api.previewCookbook(previewState.cookbook_id, {
         app_name: previewState.app_name,
@@ -193,6 +499,8 @@ function App() {
   };
 
   const selectedApp = apps.find((item) => item.id === selectedAppId) || null;
+  const deployments = selectedAppId ? deploymentsByApp[selectedAppId] || [] : [];
+  const logs = selectedAppId ? logsByApp[selectedAppId] || [] : [];
 
   return (
     <div className="layout">
@@ -219,12 +527,28 @@ function App() {
         </nav>
 
         <div className="api-status">
-          API: {apiOnline === null ? 'verificando...' : apiOnline ? 'online' : 'offline'}
-          <div className="hint">{api.baseUrl}</div>
+          {demoMode ? (
+            <>
+              Modo demo (dados locais)
+              <div className="hint">API offline em {api.baseUrl}</div>
+            </>
+          ) : (
+            <>
+              API: {apiOnline === null ? 'verificando...' : apiOnline ? 'online' : 'offline'}
+              <div className="hint">{api.baseUrl}</div>
+            </>
+          )}
         </div>
       </aside>
 
       <main className="content">
+        {demoMode && (
+          <div className="alert alert-demo" role="status">
+            API local não encontrada — exibindo dados de demonstração no navegador. Suba o
+            backend em <code>{api.baseUrl}</code> e recarregue a página para usar a API real.
+          </div>
+        )}
+
         {feedback && (
           <div
             className={`alert ${feedback.type === 'error' ? 'alert-error' : 'alert-ok'}`}
@@ -233,6 +557,8 @@ function App() {
             {feedback.text}
           </div>
         )}
+
+        {tab === 'about' && <OverviewPage onNavigate={setTab} />}
 
         {tab === 'servers' && (
           <>
@@ -563,9 +889,7 @@ function App() {
 
             {selectedApp && (
               <div className="card">
-                <h3>
-                  {selectedApp.name} — deploys e logs
-                </h3>
+                <h3>{selectedApp.name} — deploys e logs</h3>
                 <form className="row-actions" onSubmit={handleDeploy}>
                   <input
                     required

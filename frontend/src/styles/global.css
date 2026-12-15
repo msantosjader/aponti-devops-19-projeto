@@ -208,6 +208,22 @@ body {
   color: var(--ok-text);
 }
 
+.alert-demo {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.steps-list,
+.plain-list {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.steps-list li,
+.plain-list li {
+  margin-bottom: 0.4rem;
+}
+
 .badge {
   display: inline-block;
   font-size: 0.75rem;
