@@ -189,17 +189,26 @@ class SQLiteStore:
             row = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
         return self._server_row(row) if row else None
 
-    def mark_server_tested(self, server_id: str) -> dict[str, Any] | None:
+    def get_server_with_key(self, server_id: str) -> dict[str, Any] | None:
+        """Uso interno apenas: nunca retornar ssh_key em endpoints HTTP."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
+        return dict(row) if row else None
+
+    def update_server_status(self, server_id: str, status: str) -> dict[str, Any] | None:
         now = _now_iso()
         with self._connect() as conn:
             cur = conn.execute(
-                "UPDATE servers SET status = 'simulated_ok', last_checked_at = ? WHERE id = ?",
-                (now, server_id),
+                "UPDATE servers SET status = ?, last_checked_at = ? WHERE id = ?",
+                (status, now, server_id),
             )
             if cur.rowcount == 0:
                 return None
             row = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
         return self._server_row(row)
+
+    def mark_server_tested(self, server_id: str) -> dict[str, Any] | None:
+        return self.update_server_status(server_id, "online")
 
     # --- Aplicações ---
     def _env_keys_for_app(self, conn: sqlite3.Connection, app_id: str) -> list[dict[str, str]]:

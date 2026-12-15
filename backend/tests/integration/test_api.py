@@ -54,7 +54,11 @@ def test_cookbook_not_found():
     assert response.status_code == 404
 
 
-def test_server_app_deploy_and_rollback_flow():
+def test_server_app_deploy_and_rollback_flow(monkeypatch):
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.servers.test_ssh_connection",
+        lambda **kwargs: (True, "SSH conectado com sucesso."),
+    )
     server_res = client.post(
         "/api/v1/servers",
         json={
@@ -72,7 +76,7 @@ def test_server_app_deploy_and_rollback_flow():
 
     test_res = client.post(f"/api/v1/servers/{server['id']}/test")
     assert test_res.status_code == 200
-    assert test_res.json()["status"] == "simulated_ok"
+    assert test_res.json()["status"] == "online"
 
     app_res = client.post(
         "/api/v1/apps",

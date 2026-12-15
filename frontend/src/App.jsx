@@ -463,7 +463,11 @@ function App() {
     try {
       const res = await api.testServer(serverId);
       await loadAll();
-      showOk(res.message);
+      if (res.status === 'online') {
+        showOk(res.message);
+      } else {
+        setFeedback({ type: 'error', text: res.message });
+      }
     } catch (err) {
       showError(err);
     }

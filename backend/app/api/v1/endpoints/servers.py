@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from app.api.v1.schemas import ServerCreate, ServerResponse, ServerTestResponse
+from app.services.ssh import test_ssh_connection
 from app.services.store import store
 
 router = APIRouter(prefix="/servers", tags=["Servidores"])
@@ -26,13 +27,24 @@ async def create_server(request: ServerCreate):
 
 @router.post("/{server_id}/test", response_model=ServerTestResponse)
 async def test_server(server_id: str):
-    """Testa a conexão com a VPS (simulado até o adaptador SSH ser adicionado)."""
-    server = store.mark_server_tested(server_id)
-    if server is None:
+    """Executa teste real de conexão SSH e verifica se o Docker está instalado."""
+    server_secret = store.get_server_with_key(server_id)
+    if server_secret is None:
         raise HTTPException(status_code=404, detail="Servidor não encontrado.")
+
+    ok, message = test_ssh_connection(
+        host=server_secret["host"],
+        port=server_secret["port"],
+        ssh_user=server_secret["ssh_user"],
+        ssh_key=server_secret["ssh_key"],
+    )
+    updated = store.update_server_status(server_id, "online" if ok else "offline")
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Servidor não encontrado.")
+
     return ServerTestResponse(
-        server_id=server["id"],
-        status=server["status"],
-        message="Teste simulado concluído (adaptador SSH pendente).",
-        last_checked_at=server["last_checked_at"],
+        server_id=updated["id"],
+        status=updated["status"],
+        message=message,
+        last_checked_at=updated["last_checked_at"],
     )
