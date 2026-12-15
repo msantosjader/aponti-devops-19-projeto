@@ -83,13 +83,9 @@ def test_server_app_deploy_and_rollback_flow():
     assert env_res.status_code == 200
     assert env_res.json()["env_keys"] == ["PORT", "VITE_API_URL"]
 
-    deploy1 = client.post(
-        f"/api/v1/apps/{app_data['id']}/deploy", json={"image_tag": "sha-111"}
-    )
+    deploy1 = client.post(f"/api/v1/apps/{app_data['id']}/deploy", json={"image_tag": "sha-111"})
     assert deploy1.status_code == 201
-    deploy2 = client.post(
-        f"/api/v1/apps/{app_data['id']}/deploy", json={"image_tag": "sha-222"}
-    )
+    deploy2 = client.post(f"/api/v1/apps/{app_data['id']}/deploy", json={"image_tag": "sha-222"})
     assert deploy2.status_code == 201
 
     rollback = client.post(f"/api/v1/deployments/{deploy1.json()['id']}/rollback")
