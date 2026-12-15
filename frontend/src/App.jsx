@@ -220,22 +220,22 @@ function OverviewPage({ onNavigate }) {
         <div className="card">
           <h3>Dentro do MVP</h3>
           <ul className="plain-list">
-            <li>Servidores VPS via SSH (ex.: OCI Ubuntu 24.04)</li>
-            <li>Cookbooks iniciais: FastAPI e React + Vite</li>
-            <li>Deploy via GHCR e health check pós-deploy</li>
-            <li>Histórico, logs e rollback por tag</li>
-            <li>Variáveis de ambiente (chaves separadas dos valores)</li>
+            <li>Servidores VPS via SSH real (teste de conexão + checagem de Docker)</li>
+            <li>Cookbooks: FastAPI, React + Vite, Next.js, Django (e criação pela UI)</li>
+            <li>Scanner determinístico de repositório (sem IA) + dropdown de branches</li>
+            <li>SQLite local, histórico, logs, rollback por tag e webhook de deploy</li>
+            <li>Variáveis de ambiente (<code>runtime</code> e <code>build</code>)</li>
           </ul>
         </div>
 
         <div className="card">
           <h3>Fica para depois</h3>
           <ul className="plain-list">
-            <li>Cookbooks de Node/NestJS e Java/Spring Boot</li>
-            <li>GitHub App (substituindo token fine-grained)</li>
-            <li>SQLite/Postgres e criptografia Fernet em produção</li>
-            <li>Revisão opcional da stack com IA (ex.: DeepSeek)</li>
-            <li>Métricas Prometheus/Grafana</li>
+            <li>Deploy SSH real (pull GHCR, compose up, health check e rollback automático)</li>
+            <li>Criptografia Fernet em repouso e Postgres para produção</li>
+            <li>GitHub App + envio automático de secrets (<code>pynacl</code>)</li>
+            <li>Preview temporário por PR e escuta automática de push</li>
+            <li>Revisão opcional da stack com IA (ex.: GPT/DeepSeek) e métricas</li>
           </ul>
         </div>
       </div>
