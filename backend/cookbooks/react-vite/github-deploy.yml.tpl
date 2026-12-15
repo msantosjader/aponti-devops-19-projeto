@@ -9,7 +9,7 @@ permissions:
   packages: write
 
 jobs:
-  build-and-push:
+  test-and-build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -19,10 +19,11 @@ jobs:
           node-version: '${runtime_version}'
           cache: 'npm'
 
-      - name: Instalar, lint e build
+      - name: Instalar, lint, testes e build
         run: |
           npm ci
-          npm run lint
+          npm run lint --if-present
+          npm test --if-present
           npm run build
 
       - name: Login no GHCR

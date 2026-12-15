@@ -9,7 +9,32 @@ permissions:
   packages: write
 
 jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Instalar dependências
+        run: |
+          if [ -f uv.lock ]; then
+            uv sync --locked
+          elif [ -f requirements.txt ]; then
+            uv venv && uv pip install -r requirements.txt
+          fi
+
+      - name: Lint e testes (se configurados)
+        run: |
+          if [ -f pyproject.toml ] || [ -f uv.lock ]; then
+            uv run ruff check . || true
+            uv run pytest tests/ -v || true
+          fi
+
   build-and-push:
+    needs: test
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

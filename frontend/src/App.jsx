@@ -211,6 +211,9 @@ function App() {
   const [githubRepos, setGithubRepos] = useState([]);
   const [githubOwnerFilter, setGithubOwnerFilter] = useState('all');
   const [lastPrUrl, setLastPrUrl] = useState(null);
+  const [repoAnalysis, setRepoAnalysis] = useState(null);
+  const [envForm, setEnvForm] = useState({ key: '', value: '', kind: 'runtime' });
+  const [generatedWebhookToken, setGeneratedWebhookToken] = useState(null);
 
   const [serverForm, setServerForm] = useState({
     name: '',
@@ -604,6 +607,67 @@ function App() {
     }
   };
 
+  const handleAnalyzeRepo = async () => {
+    if (!appForm.repo_full_name.includes('/')) return;
+    setFeedback(null);
+    setRepoAnalysis(null);
+    if (demoMode) {
+      showError(new Error('Suba o backend e conecte o GitHub para analisar o repositório.'));
+      return;
+    }
+    const [owner, repo] = appForm.repo_full_name.split('/', 2);
+    try {
+      const result = await api.githubAnalyzeRepo(owner, repo, appForm.branch || 'main');
+      setRepoAnalysis(result);
+      if (result.suggested_cookbook) {
+        setAppForm((prev) => ({ ...prev, cookbook_id: result.suggested_cookbook }));
+      }
+      showOk(`Stack detectada: ${result.detected_stack}.`);
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleSaveEnv = async (event) => {
+    event.preventDefault();
+    if (!selectedAppId || !envForm.key.trim()) return;
+    setFeedback(null);
+    if (demoMode) {
+      showOk('Variável salva em modo demo.');
+      setEnvForm({ key: '', value: '', kind: 'runtime' });
+      return;
+    }
+    try {
+      await api.updateAppEnv(
+        selectedAppId,
+        { [envForm.key.trim()]: envForm.value },
+        { [envForm.key.trim()]: envForm.kind }
+      );
+      setEnvForm({ key: '', value: '', kind: 'runtime' });
+      await loadAll();
+      await loadAppDetails(selectedAppId);
+      showOk('Variável salva.');
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleRotateWebhook = async (appId) => {
+    setFeedback(null);
+    setGeneratedWebhookToken(null);
+    if (demoMode) {
+      showError(new Error('Suba o backend para gerar um token de webhook real.'));
+      return;
+    }
+    try {
+      const res = await api.rotateWebhookToken(appId);
+      setGeneratedWebhookToken(res.webhook_token);
+      showOk('Novo token de webhook gerado. Copie agora e salve no GitHub Actions.');
+    } catch (err) {
+      showError(err);
+    }
+  };
+
   const selectedApp = apps.find((item) => item.id === selectedAppId) || null;
   const deployments = selectedAppId ? deploymentsByApp[selectedAppId] || [] : [];
   const logs = selectedAppId ? logsByApp[selectedAppId] || [] : [];
@@ -972,13 +1036,42 @@ function App() {
                   />
                 </div>
               </div>
-              <button
-                className="btn btn-primary"
-                type="submit"
-                disabled={servers.length === 0 || !appForm.server_id}
-              >
-                Salvar aplicação
-              </button>
+              <div className="row-actions">
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={servers.length === 0 || !appForm.server_id}
+                >
+                  Salvar aplicação
+                </button>
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={!githubStatus.connected || !appForm.repo_full_name.includes('/')}
+                  onClick={handleAnalyzeRepo}
+                >
+                  Analisar repositório
+                </button>
+              </div>
+              {repoAnalysis && (
+                <div className="card" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
+                  <strong>Análise (sem IA):</strong> {repoAnalysis.detected_stack}
+                  {repoAnalysis.suggested_cookbook && (
+                    <div className="hint">
+                      Cookbook sugerido: <code>{repoAnalysis.suggested_cookbook}</code>
+                    </div>
+                  )}
+                  {repoAnalysis.warnings.length > 0 && (
+                    <ul className="plain-list" style={{ marginTop: '0.4rem' }}>
+                      {repoAnalysis.warnings.map((w) => (
+                        <li key={w} className="hint">
+                          {w}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
             </form>
 
             <div className="card">
@@ -1052,7 +1145,77 @@ function App() {
                   >
                     Abrir PR do cookbook
                   </button>
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => handleRotateWebhook(selectedApp.id)}
+                  >
+                    Gerar token de webhook
+                  </button>
                 </form>
+                {generatedWebhookToken && (
+                  <p className="hint" style={{ marginTop: '0.5rem' }}>
+                    <code>TRILHO_WEBHOOK_TOKEN</code>: <code>{generatedWebhookToken}</code>
+                    <br />
+                    <code>TRILHO_WEBHOOK_URL</code>:{' '}
+                    <code>
+                      {api.baseUrl}/api/v1/webhooks/deploy/{selectedApp.id}
+                    </code>
+                  </p>
+                )}
+
+                <h4 style={{ margin: '1rem 0 0.4rem' }}>Variáveis de ambiente</h4>
+                <form className="row-actions" onSubmit={handleSaveEnv}>
+                  <input
+                    required
+                    placeholder="CHAVE (ex.: DATABASE_URL)"
+                    value={envForm.key}
+                    onChange={(e) => setEnvForm({ ...envForm, key: e.target.value })}
+                    style={{
+                      padding: '0.45rem 0.6rem',
+                      border: '1px solid var(--border)',
+                      borderRadius: '6px',
+                    }}
+                  />
+                  <input
+                    type="password"
+                    required
+                    placeholder="Valor"
+                    value={envForm.value}
+                    onChange={(e) => setEnvForm({ ...envForm, value: e.target.value })}
+                    style={{
+                      padding: '0.45rem 0.6rem',
+                      border: '1px solid var(--border)',
+                      borderRadius: '6px',
+                    }}
+                  />
+                  <select
+                    value={envForm.kind}
+                    onChange={(e) => setEnvForm({ ...envForm, kind: e.target.value })}
+                    style={{
+                      padding: '0.45rem 0.6rem',
+                      border: '1px solid var(--border)',
+                      borderRadius: '6px',
+                      background: 'var(--surface)',
+                    }}
+                  >
+                    <option value="runtime">Runtime (VPS)</option>
+                    <option value="build">Build (GitHub Actions)</option>
+                  </select>
+                  <button className="btn" type="submit">
+                    Salvar variável
+                  </button>
+                </form>
+                {(selectedApp.env_items || []).length > 0 && (
+                  <p className="hint" style={{ marginTop: '0.4rem' }}>
+                    Chaves salvas:{' '}
+                    {selectedApp.env_items.map((item) => (
+                      <code key={item.key} style={{ marginRight: '0.5rem' }}>
+                        {item.key} ({item.kind})
+                      </code>
+                    ))}
+                  </p>
+                )}
                 {lastPrUrl && (
                   <p className="hint" style={{ marginTop: '0.5rem' }}>
                     PR aberto:{' '}

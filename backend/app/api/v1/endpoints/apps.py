@@ -7,6 +7,7 @@ from app.api.v1.schemas import (
     AppResponse,
     DeploymentResponse,
     DeployRequest,
+    WebhookTokenResponse,
 )
 from app.services.cookbooks import get_cookbook
 from app.services.store import store
@@ -50,11 +51,20 @@ async def get_app(app_id: str):
 
 @router.put("/apps/{app_id}/env", response_model=AppResponse)
 async def update_app_env(app_id: str, request: AppEnvUpdate):
-    """Atualiza as chaves de ambiente (retorna apenas os nomes, nunca os valores)."""
-    app = store.update_env_keys(app_id, request.env_vars)
+    """Atualiza as variáveis de ambiente (retorna apenas nomes e tipo, nunca valores)."""
+    app = store.update_env_vars(app_id, request.env_vars, request.kinds)
     if app is None:
         raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
     return app
+
+
+@router.post("/apps/{app_id}/webhook-token/rotate", response_model=WebhookTokenResponse)
+async def rotate_webhook_token(app_id: str):
+    """Gera um novo token de webhook para configurar no GitHub Actions."""
+    token = store.rotate_webhook_token(app_id)
+    if token is None:
+        raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    return WebhookTokenResponse(app_id=app_id, webhook_token=token)
 
 
 @router.post("/apps/{app_id}/deploy", response_model=DeploymentResponse, status_code=201)

@@ -1,10 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.api.v1.schemas import (
     GitHubConnectRequest,
     GitHubRepoResponse,
     GitHubStatusResponse,
     PrepareRepoResponse,
+    RepoAnalysisResponse,
 )
 from app.services import github
 from app.services.cookbooks import render_cookbook
@@ -60,6 +61,23 @@ async def github_branches(owner: str, repo: str):
     token = _require_token()
     try:
         return github.list_branches(token, owner, repo)
+    except github.GitHubError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@router.get(
+    "/github/repos/{owner}/{repo}/analyze",
+    response_model=RepoAnalysisResponse,
+)
+async def github_analyze_repo(
+    owner: str,
+    repo: str,
+    branch: str = Query(default="main", min_length=1, max_length=100),
+):
+    """Analisa manifestos do repositório (sem IA) e sugere cookbook e alertas."""
+    token = _require_token()
+    try:
+        return github.analyze_repo(token, owner, repo, branch)
     except github.GitHubError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 

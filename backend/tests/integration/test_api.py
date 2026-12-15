@@ -153,3 +153,64 @@ def test_github_connect_list_and_prepare_pr(monkeypatch):
     disconnect = client.delete("/api/v1/github/disconnect")
     assert disconnect.status_code == 200
     assert disconnect.json()["connected"] is False
+
+
+def test_repo_analyze_and_webhook_deploy(monkeypatch):
+    monkeypatch.setattr("app.services.github.get_user", lambda token: {"login": "octocat"})
+    monkeypatch.setattr(
+        "app.services.github.analyze_repo",
+        lambda token, owner, repo, branch: {
+            "repo_full_name": f"{owner}/{repo}",
+            "branch": branch,
+            "detected_stack": "React / Vite (Node.js)",
+            "suggested_cookbook": "react-vite",
+            "existing_files": ["Dockerfile"],
+            "warnings": ["Arquivos já existentes serão atualizados no PR: Dockerfile."],
+        },
+    )
+
+    client.post("/api/v1/github/connect", json={"token": "fake-token-for-unit-test"})
+    analysis = client.get("/api/v1/github/repos/linhasecolunas/portal/analyze?branch=main")
+    assert analysis.status_code == 200
+    assert analysis.json()["suggested_cookbook"] == "react-vite"
+    assert "Dockerfile" in analysis.json()["existing_files"]
+    client.delete("/api/v1/github/disconnect")
+
+    server = client.post(
+        "/api/v1/servers",
+        json={
+            "name": "vps-webhook",
+            "host": "203.0.113.30",
+            "port": 22,
+            "ssh_user": "ubuntu",
+            "ssh_key": "FAKE-SSH-KEY-FOR-TEST-ONLY",
+        },
+    ).json()
+    app_data = client.post(
+        "/api/v1/apps",
+        json={
+            "name": "site-webhook",
+            "repo_full_name": "linhasecolunas/portal",
+            "branch": "main",
+            "cookbook_id": "react-vite",
+            "server_id": server["id"],
+        },
+    ).json()
+
+    # Sem token -> 401
+    unauthorized = client.post(
+        f"/api/v1/webhooks/deploy/{app_data['id']}", json={"image_tag": "sha-bad"}
+    )
+    assert unauthorized.status_code == 401
+
+    token_res = client.post(f"/api/v1/apps/{app_data['id']}/webhook-token/rotate")
+    assert token_res.status_code == 200
+    webhook_token = token_res.json()["webhook_token"]
+
+    ok = client.post(
+        f"/api/v1/webhooks/deploy/{app_data['id']}",
+        json={"image_tag": "sha-ok-999"},
+        headers={"Authorization": f"Bearer {webhook_token}"},
+    )
+    assert ok.status_code == 201
+    assert ok.json()["image_tag"] == "sha-ok-999"

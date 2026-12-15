@@ -79,6 +79,109 @@ def list_branches(token: str, owner: str, repo: str) -> list[str]:
     return [item["name"] for item in data]
 
 
+def _get_file_text(token: str, owner: str, repo: str, path: str, branch: str) -> str | None:
+    safe_owner = quote(owner, safe="")
+    safe_repo = quote(repo, safe="")
+    safe_path = quote(path, safe="/")
+    safe_branch = quote(branch, safe="/")
+    try:
+        data = _request(
+            "GET",
+            f"/repos/{safe_owner}/{safe_repo}/contents/{safe_path}?ref={safe_branch}",
+            token,
+        )
+    except GitHubError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
+    if not isinstance(data, dict) or "content" not in data:
+        return None
+    raw_b64 = data["content"].replace("\n", "")
+    return base64.b64decode(raw_b64).decode("utf-8", errors="replace")
+
+
+def analyze_repo(token: str, owner: str, repo: str, branch: str) -> dict[str, Any]:
+    """Inspeciona manifestos do repositório (sem IA) e sugere o cookbook adequado."""
+    safe_owner = quote(owner, safe="")
+    safe_repo = quote(repo, safe="")
+    safe_branch = quote(branch, safe="/")
+
+    try:
+        entries = _request(
+            "GET",
+            f"/repos/{safe_owner}/{safe_repo}/contents/?ref={safe_branch}",
+            token,
+        )
+    except GitHubError as exc:
+        if exc.status_code == 404:
+            entries = []
+        else:
+            raise
+
+    root_files = {item["name"] for item in entries if isinstance(item, dict) and "name" in item}
+    existing_infra: list[str] = []
+    for candidate in ("Dockerfile", ".dockerignore", "docker-compose.yml", "nginx.conf"):
+        if candidate in root_files:
+            existing_infra.append(candidate)
+
+    workflow_text = _get_file_text(token, owner, repo, ".github/workflows/deploy.yml", branch)
+    if workflow_text is not None:
+        existing_infra.append(".github/workflows/deploy.yml")
+
+    detected_stack = "Desconhecida"
+    suggested_cookbook: str | None = None
+    warnings: list[str] = []
+
+    package_json_raw = _get_file_text(token, owner, repo, "package.json", branch)
+    if package_json_raw:
+        try:
+            pkg = json.loads(package_json_raw)
+        except json.JSONDecodeError:
+            pkg = {}
+        deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+        if "vite" in deps or "react" in deps:
+            detected_stack = "React / Vite (Node.js)"
+            suggested_cookbook = "react-vite"
+        elif "@nestjs/core" in deps:
+            detected_stack = "Node.js / NestJS"
+            warnings.append("Cookbook 'node-nestjs' ainda não existe no catálogo.")
+        else:
+            detected_stack = "Node.js"
+            warnings.append("Nenhum cookbook específico para esta variante Node.js ainda.")
+
+        scripts = pkg.get("scripts", {})
+        if "test" not in scripts:
+            warnings.append("Nenhum script 'test' encontrado em package.json.")
+
+    pyproject_raw = _get_file_text(token, owner, repo, "pyproject.toml", branch)
+    requirements_raw = _get_file_text(token, owner, repo, "requirements.txt", branch)
+    if suggested_cookbook is None and (pyproject_raw or requirements_raw):
+        combined = f"{pyproject_raw or ''}\n{requirements_raw or ''}".lower()
+        if "fastapi" in combined:
+            detected_stack = "Python / FastAPI"
+            suggested_cookbook = "fastapi-python"
+        else:
+            detected_stack = "Python"
+            warnings.append("Nenhum cookbook específico para esta stack Python ainda.")
+
+    if detected_stack == "Desconhecida" and "pom.xml" in root_files:
+        detected_stack = "Java / Maven"
+        warnings.append("Cookbook 'java-spring' ainda não existe no catálogo.")
+
+    if existing_infra:
+        joined = ", ".join(existing_infra)
+        warnings.append(f"Arquivos já existentes serão atualizados no PR: {joined}.")
+
+    return {
+        "repo_full_name": f"{owner}/{repo}",
+        "branch": branch,
+        "detected_stack": detected_stack,
+        "suggested_cookbook": suggested_cookbook,
+        "existing_files": existing_infra,
+        "warnings": warnings,
+    }
+
+
 def prepare_repo_pr(
     token: str,
     *,

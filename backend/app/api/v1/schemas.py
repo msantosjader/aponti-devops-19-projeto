@@ -84,6 +84,11 @@ class AppCreate(BaseModel):
     healthcheck_path: str | None = Field(default=None, pattern=r"^/.*")
 
 
+class EnvItemMeta(BaseModel):
+    key: str
+    kind: str
+
+
 class AppResponse(BaseModel):
     id: str
     name: str
@@ -96,11 +101,18 @@ class AppResponse(BaseModel):
     active_tag: str | None = None
     status: str
     env_keys: list[str]
+    env_items: list[EnvItemMeta] = Field(default_factory=list)
     created_at: str
 
 
 class AppEnvUpdate(BaseModel):
     env_vars: dict[str, str] = Field(default_factory=dict)
+    kinds: dict[str, str] = Field(default_factory=dict)
+
+
+class WebhookTokenResponse(BaseModel):
+    app_id: str
+    webhook_token: str
 
 
 class DeployRequest(BaseModel):
@@ -147,3 +159,12 @@ class PrepareRepoResponse(BaseModel):
     pr_url: str
     branch: str
     files_count: int
+
+
+class RepoAnalysisResponse(BaseModel):
+    repo_full_name: str
+    branch: str
+    detected_stack: str
+    suggested_cookbook: str | None = None
+    existing_files: list[str]
+    warnings: list[str]

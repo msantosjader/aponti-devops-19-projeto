@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080"
     cookbooks_dir: Path = BACKEND_ROOT / "cookbooks"
+    db_path: Path = BACKEND_ROOT / "trilho.db"
 
     @property
     def cors_origin_list(self) -> list[str]:

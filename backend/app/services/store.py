@@ -1,45 +1,162 @@
+import hmac
+import secrets
+import sqlite3
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+from app.core.config import settings
 
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
-class InMemoryStore:
-    """Armazenamento em memória para o MVP inicial (substituível por SQLite)."""
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS servers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    ssh_user TEXT NOT NULL,
+    ssh_key TEXT NOT NULL,
+    status TEXT NOT NULL,
+    last_checked_at TEXT,
+    created_at TEXT NOT NULL
+);
 
-    def __init__(self) -> None:
-        self.servers: dict[str, dict[str, Any]] = {}
-        self.apps: dict[str, dict[str, Any]] = {}
-        self.deployments: dict[str, dict[str, Any]] = {}
-        self.logs: dict[str, list[str]] = {}
-        self.github_token: str | None = None
-        self.github_login: str | None = None
-        self.github_connected_at: str | None = None
+CREATE TABLE IF NOT EXISTS apps (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    repo_full_name TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    cookbook_id TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    healthcheck_path TEXT NOT NULL,
+    webhook_token TEXT NOT NULL,
+    active_tag TEXT,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (server_id) REFERENCES servers (id)
+);
 
-    # --- GitHub (token mantido apenas em memória no MVP) ---
+CREATE TABLE IF NOT EXISTS app_env_vars (
+    app_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('runtime', 'build')),
+    PRIMARY KEY (app_id, key),
+    FOREIGN KEY (app_id) REFERENCES apps (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS deployments (
+    id TEXT PRIMARY KEY,
+    app_id TEXT NOT NULL,
+    image_tag TEXT NOT NULL,
+    action TEXT NOT NULL,
+    status TEXT NOT NULL,
+    healthcheck_http INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (app_id) REFERENCES apps (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app_id TEXT NOT NULL,
+    line TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (app_id) REFERENCES apps (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS github_connection (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    token TEXT NOT NULL,
+    login TEXT NOT NULL,
+    connected_at TEXT NOT NULL
+);
+"""
+
+
+class SQLiteStore:
+    """Persistência local em SQLite (stdlib) para o MVP do Trilho.
+
+    Nota: a criptografia em repouso (Fernet) para ssh_key, token do GitHub e
+    env vars fica como próximo passo (ver docs/BACKLOG.md).
+    """
+
+    def __init__(self, db_path: Path | str | None = None) -> None:
+        self.db_path = str(db_path if db_path is not None else settings.db_path)
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
+    def _init_db(self) -> None:
+        if self.db_path != ":memory:":
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.executescript(SCHEMA_SQL)
+
+    # --- GitHub ---
+    @property
+    def github_token(self) -> str | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT token FROM github_connection WHERE id = 1").fetchone()
+            return row["token"] if row else None
+
     def set_github_connection(self, token: str, login: str) -> dict[str, Any]:
-        self.github_token = token
-        self.github_login = login
-        self.github_connected_at = _now_iso()
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO github_connection (id, token, login, connected_at)
+                VALUES (1, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    token = excluded.token,
+                    login = excluded.login,
+                    connected_at = excluded.connected_at
+                """,
+                (token, login, now),
+            )
         return self.get_github_status()
 
     def clear_github_connection(self) -> dict[str, Any]:
-        self.github_token = None
-        self.github_login = None
-        self.github_connected_at = None
+        with self._connect() as conn:
+            conn.execute("DELETE FROM github_connection WHERE id = 1")
         return self.get_github_status()
 
     def get_github_status(self) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT login, connected_at FROM github_connection WHERE id = 1"
+            ).fetchone()
+        if not row:
+            return {"connected": False, "login": None, "connected_at": None}
         return {
-            "connected": self.github_token is not None,
-            "login": self.github_login,
-            "connected_at": self.github_connected_at,
+            "connected": True,
+            "login": row["login"],
+            "connected_at": row["connected_at"],
         }
 
     # --- Servidores ---
+    def _server_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "host": row["host"],
+            "port": row["port"],
+            "ssh_user": row["ssh_user"],
+            "has_ssh_key": bool(row["ssh_key"].strip()),
+            "status": row["status"],
+            "last_checked_at": row["last_checked_at"],
+            "created_at": row["created_at"],
+        }
+
     def create_server(
         self,
         *,
@@ -50,36 +167,66 @@ class InMemoryStore:
         ssh_key: str,
     ) -> dict[str, Any]:
         server_id = str(uuid4())
-        # Nunca devolvemos a chave SSH na resposta da API.
-        record = {
-            "id": server_id,
-            "name": name,
-            "host": host,
-            "port": port,
-            "ssh_user": ssh_user,
-            "has_ssh_key": bool(ssh_key.strip()),
-            "status": "untested",
-            "last_checked_at": None,
-            "created_at": _now_iso(),
-        }
-        self.servers[server_id] = record
-        return record
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO servers (id, name, host, port, ssh_user, ssh_key, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'untested', ?)
+                """,
+                (server_id, name, host, port, ssh_user, ssh_key, now),
+            )
+            row = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
+        return self._server_row(row)
 
     def list_servers(self) -> list[dict[str, Any]]:
-        return list(self.servers.values())
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM servers ORDER BY created_at DESC").fetchall()
+        return [self._server_row(row) for row in rows]
 
     def get_server(self, server_id: str) -> dict[str, Any] | None:
-        return self.servers.get(server_id)
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
+        return self._server_row(row) if row else None
 
     def mark_server_tested(self, server_id: str) -> dict[str, Any] | None:
-        server = self.servers.get(server_id)
-        if server is None:
-            return None
-        server["status"] = "simulated_ok"
-        server["last_checked_at"] = _now_iso()
-        return server
+        now = _now_iso()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE servers SET status = 'simulated_ok', last_checked_at = ? WHERE id = ?",
+                (now, server_id),
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
+        return self._server_row(row)
 
     # --- Aplicações ---
+    def _env_keys_for_app(self, conn: sqlite3.Connection, app_id: str) -> list[dict[str, str]]:
+        rows = conn.execute(
+            "SELECT key, kind FROM app_env_vars WHERE app_id = ? ORDER BY key",
+            (app_id,),
+        ).fetchall()
+        return [{"key": row["key"], "kind": row["kind"]} for row in rows]
+
+    def _app_row(self, conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+        env_items = self._env_keys_for_app(conn, row["id"])
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "repo_full_name": row["repo_full_name"],
+            "branch": row["branch"],
+            "cookbook_id": row["cookbook_id"],
+            "server_id": row["server_id"],
+            "port": row["port"],
+            "healthcheck_path": row["healthcheck_path"],
+            "active_tag": row["active_tag"],
+            "status": row["status"],
+            "env_keys": [item["key"] for item in env_items],
+            "env_items": env_items,
+            "created_at": row["created_at"],
+        }
+
     def create_app(
         self,
         *,
@@ -92,40 +239,99 @@ class InMemoryStore:
         healthcheck_path: str,
     ) -> dict[str, Any]:
         app_id = str(uuid4())
-        record = {
-            "id": app_id,
-            "name": name,
-            "repo_full_name": repo_full_name,
-            "branch": branch,
-            "cookbook_id": cookbook_id,
-            "server_id": server_id,
-            "port": port,
-            "healthcheck_path": healthcheck_path,
-            "active_tag": None,
-            "status": "configured",
-            "env_keys": [],
-            "created_at": _now_iso(),
-        }
-        self.apps[app_id] = record
-        self.logs[app_id] = [f"[{_now_iso()}] Aplicação '{name}' cadastrada."]
-        return record
+        webhook_token = secrets.token_urlsafe(32)
+        now = _now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO apps (
+                    id, name, repo_full_name, branch, cookbook_id, server_id,
+                    port, healthcheck_path, webhook_token, active_tag, status, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'configured', ?)
+                """,
+                (
+                    app_id,
+                    name,
+                    repo_full_name,
+                    branch,
+                    cookbook_id,
+                    server_id,
+                    port,
+                    healthcheck_path,
+                    webhook_token,
+                    now,
+                ),
+            )
+            conn.execute(
+                "INSERT INTO logs (app_id, line, created_at) VALUES (?, ?, ?)",
+                (app_id, f"[{now}] Aplicação '{name}' cadastrada.", now),
+            )
+            row = conn.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()
+            return self._app_row(conn, row)
 
     def list_apps(self) -> list[dict[str, Any]]:
-        return list(self.apps.values())
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM apps ORDER BY created_at DESC").fetchall()
+            return [self._app_row(conn, row) for row in rows]
 
     def get_app(self, app_id: str) -> dict[str, Any] | None:
-        return self.apps.get(app_id)
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()
+            return self._app_row(conn, row) if row else None
 
-    def update_env_keys(self, app_id: str, env_vars: dict[str, str]) -> dict[str, Any] | None:
-        app = self.apps.get(app_id)
-        if app is None:
-            return None
-        # Guarda apenas os nomes das variáveis na resposta para não vazar valores.
-        app["env_keys"] = sorted(env_vars.keys())
-        self.logs.setdefault(app_id, []).append(
-            f"[{_now_iso()}] Variáveis de ambiente atualizadas ({len(env_vars)} chaves)."
-        )
-        return app
+    def verify_webhook_token(self, app_id: str, candidate: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute("SELECT webhook_token FROM apps WHERE id = ?", (app_id,)).fetchone()
+        if not row or not candidate:
+            return False
+        return hmac.compare_digest(row["webhook_token"], candidate)
+
+    def rotate_webhook_token(self, app_id: str) -> str | None:
+        new_token = secrets.token_urlsafe(32)
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE apps SET webhook_token = ? WHERE id = ?",
+                (new_token, app_id),
+            )
+            if cur.rowcount == 0:
+                return None
+        return new_token
+
+    def update_env_vars(
+        self,
+        app_id: str,
+        env_vars: dict[str, str],
+        kinds: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
+        now = _now_iso()
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()
+            if row is None:
+                return None
+            for key, value in env_vars.items():
+                kind = (kinds or {}).get(key, "runtime")
+                if kind not in ("runtime", "build"):
+                    kind = "runtime"
+                conn.execute(
+                    """
+                    INSERT INTO app_env_vars (app_id, key, value, kind)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(app_id, key) DO UPDATE SET
+                        value = excluded.value,
+                        kind = excluded.kind
+                    """,
+                    (app_id, key, value, kind),
+                )
+            conn.execute(
+                "INSERT INTO logs (app_id, line, created_at) VALUES (?, ?, ?)",
+                (
+                    app_id,
+                    f"[{now}] Variáveis de ambiente atualizadas ({len(env_vars)} chaves).",
+                    now,
+                ),
+            )
+            return self._app_row(conn, row)
 
     # --- Deploys ---
     def create_deployment(
@@ -135,39 +341,62 @@ class InMemoryStore:
         image_tag: str,
         action: str = "deploy",
     ) -> dict[str, Any] | None:
-        app = self.apps.get(app_id)
-        if app is None:
-            return None
+        now = _now_iso()
         deploy_id = str(uuid4())
-        record = {
-            "id": deploy_id,
-            "app_id": app_id,
-            "image_tag": image_tag,
-            "action": action,
-            "status": "healthy",
-            "healthcheck_http": 200,
-            "created_at": _now_iso(),
-        }
-        self.deployments[deploy_id] = record
-        app["active_tag"] = image_tag
-        app["status"] = "healthy"
-        self.logs.setdefault(app_id, []).extend(
-            [
-                f"[{_now_iso()}] {action.upper()} iniciado para tag '{image_tag}'.",
-                f"[{_now_iso()}] Pull simulado de ghcr.io/{app['repo_full_name']}:{image_tag}.",
-                f"[{_now_iso()}] Health check {app['healthcheck_path']} -> HTTP 200.",
+        with self._connect() as conn:
+            app_row = conn.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()
+            if app_row is None:
+                return None
+            conn.execute(
+                """
+                INSERT INTO deployments (
+                    id, app_id, image_tag, action, status, healthcheck_http, created_at
+                )
+                VALUES (?, ?, ?, ?, 'healthy', 200, ?)
+                """,
+                (deploy_id, app_id, image_tag, action, now),
+            )
+            conn.execute(
+                "UPDATE apps SET active_tag = ?, status = 'healthy' WHERE id = ?",
+                (image_tag, app_id),
+            )
+            entries = [
+                f"[{now}] {action.upper()} iniciado para tag '{image_tag}'.",
+                f"[{now}] Pull simulado de ghcr.io/{app_row['repo_full_name']}:{image_tag}.",
+                f"[{now}] Health check {app_row['healthcheck_path']} -> HTTP 200.",
             ]
-        )
-        return record
+            conn.executemany(
+                "INSERT INTO logs (app_id, line, created_at) VALUES (?, ?, ?)",
+                [(app_id, line, now) for line in entries],
+            )
+            row = conn.execute("SELECT * FROM deployments WHERE id = ?", (deploy_id,)).fetchone()
+        return dict(row)
 
     def list_deployments(self, app_id: str) -> list[dict[str, Any]]:
-        return [d for d in reversed(list(self.deployments.values())) if d["app_id"] == app_id]
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM deployments WHERE app_id = ? ORDER BY created_at DESC",
+                (app_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_deployment(self, deploy_id: str) -> dict[str, Any] | None:
-        return self.deployments.get(deploy_id)
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM deployments WHERE id = ?", (deploy_id,)).fetchone()
+        return dict(row) if row else None
 
     def get_logs(self, app_id: str, tail: int = 100) -> list[str]:
-        return self.logs.get(app_id, [])[-tail:]
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT line FROM logs
+                WHERE app_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (app_id, tail),
+            ).fetchall()
+        return [row["line"] for row in reversed(rows)]
 
 
-store = InMemoryStore()
+store = SQLiteStore()

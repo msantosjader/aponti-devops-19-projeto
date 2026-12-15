@@ -43,11 +43,13 @@ export const api = {
   listApps: () => request('/api/v1/apps'),
   createApp: (payload) =>
     request('/api/v1/apps', { method: 'POST', body: JSON.stringify(payload) }),
-  updateAppEnv: (appId, envVars) =>
+  updateAppEnv: (appId, envVars, kinds = {}) =>
     request(`/api/v1/apps/${appId}/env`, {
       method: 'PUT',
-      body: JSON.stringify({ env_vars: envVars }),
+      body: JSON.stringify({ env_vars: envVars, kinds }),
     }),
+  rotateWebhookToken: (appId) =>
+    request(`/api/v1/apps/${appId}/webhook-token/rotate`, { method: 'POST' }),
   triggerDeploy: (appId, imageTag) =>
     request(`/api/v1/apps/${appId}/deploy`, {
       method: 'POST',
@@ -65,4 +67,8 @@ export const api = {
   githubDisconnect: () => request('/api/v1/github/disconnect', { method: 'DELETE' }),
   githubRepos: () => request('/api/v1/github/repos'),
   githubBranches: (owner, repo) => request(`/api/v1/github/repos/${owner}/${repo}/branches`),
+  githubAnalyzeRepo: (owner, repo, branch = 'main') =>
+    request(
+      `/api/v1/github/repos/${owner}/${repo}/analyze?branch=${encodeURIComponent(branch)}`
+    ),
 };
