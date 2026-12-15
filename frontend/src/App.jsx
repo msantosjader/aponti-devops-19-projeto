@@ -209,6 +209,7 @@ function App() {
   const [githubStatus, setGithubStatus] = useState({ connected: false, login: null });
   const [githubToken, setGithubToken] = useState('');
   const [githubRepos, setGithubRepos] = useState([]);
+  const [githubOwnerFilter, setGithubOwnerFilter] = useState('all');
   const [lastPrUrl, setLastPrUrl] = useState(null);
 
   const [serverForm, setServerForm] = useState({
@@ -606,6 +607,13 @@ function App() {
   const selectedApp = apps.find((item) => item.id === selectedAppId) || null;
   const deployments = selectedAppId ? deploymentsByApp[selectedAppId] || [] : [];
   const logs = selectedAppId ? logsByApp[selectedAppId] || [] : [];
+  const githubOwners = Array.from(
+    new Set(githubRepos.map((repo) => repo.full_name.split('/')[0]))
+  ).sort();
+  const filteredGithubRepos =
+    githubOwnerFilter === 'all'
+      ? githubRepos
+      : githubRepos.filter((repo) => repo.full_name.startsWith(`${githubOwnerFilter}/`));
 
   return (
     <div className="layout">
@@ -874,13 +882,15 @@ function App() {
                 </div>
                 <div className="field">
                   <label htmlFor="app-repo">Repositório GitHub (org/repo)</label>
-                  {githubRepos.length > 0 ? (
+                  {filteredGithubRepos.length > 0 ? (
                     <select
                       id="app-repo"
                       required
                       value={appForm.repo_full_name}
                       onChange={(e) => {
-                        const selected = githubRepos.find((r) => r.full_name === e.target.value);
+                        const selected = filteredGithubRepos.find(
+                          (r) => r.full_name === e.target.value
+                        );
                         setAppForm({
                           ...appForm,
                           repo_full_name: e.target.value,
@@ -889,7 +899,7 @@ function App() {
                       }}
                     >
                       <option value="">Selecione um repositório</option>
-                      {githubRepos.map((repo) => (
+                      {filteredGithubRepos.map((repo) => (
                         <option key={repo.full_name} value={repo.full_name}>
                           {repo.full_name}
                         </option>
@@ -1146,7 +1156,29 @@ function App() {
 
             {githubRepos.length > 0 && (
               <div className="card">
-                <h3>Repositórios acessíveis ({githubRepos.length})</h3>
+                <div className="page-header" style={{ marginBottom: '0.75rem' }}>
+                  <h3 style={{ margin: 0 }}>
+                    Repositórios acessíveis ({filteredGithubRepos.length})
+                  </h3>
+                  <select
+                    aria-label="Filtrar por organização ou usuário"
+                    value={githubOwnerFilter}
+                    onChange={(e) => setGithubOwnerFilter(e.target.value)}
+                    style={{
+                      padding: '0.35rem 0.6rem',
+                      border: '1px solid var(--border)',
+                      borderRadius: '6px',
+                      background: 'var(--surface)',
+                    }}
+                  >
+                    <option value="all">Todos ({githubRepos.length})</option>
+                    {githubOwners.map((owner) => (
+                      <option key={owner} value={owner}>
+                        {owner}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <table>
                   <thead>
                     <tr>
@@ -1156,7 +1188,7 @@ function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {githubRepos.map((repo) => (
+                    {filteredGithubRepos.map((repo) => (
                       <tr key={repo.full_name}>
                         <td>{repo.full_name}</td>
                         <td>{repo.default_branch}</td>
