@@ -1,21 +1,122 @@
 from pydantic import BaseModel, Field
 
-
-class ProvisionRequest(BaseModel):
-    prompt: str = Field(
-        ...,
-        min_length=10,
-        max_length=2000,
-        description="Descrição da infraestrutura em linguagem natural",
-    )
-    provider: str = Field(
-        default="vps",
-        pattern="^(vps|aws)$",
-        description="Provedor de destino: 'vps' (própria) ou 'aws'",
-    )
+# --- Servidores (VPS) ---
 
 
-class ProvisionResponse(BaseModel):
+class ServerCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=60)
+    host: str = Field(..., min_length=3, max_length=255)
+    port: int = Field(default=22, ge=1, le=65535)
+    ssh_user: str = Field(..., min_length=1, max_length=64)
+    ssh_key: str = Field(..., min_length=10, description="Chave privada SSH (nunca retornada).")
+
+
+class ServerResponse(BaseModel):
+    id: str
+    name: str
+    host: str
+    port: int
+    ssh_user: str
+    has_ssh_key: bool
+    status: str
+    last_checked_at: str | None = None
+    created_at: str
+
+
+class ServerTestResponse(BaseModel):
+    server_id: str
     status: str
     message: str
-    plan: dict | None = None
+    last_checked_at: str
+
+
+# --- Cookbooks ---
+
+
+class CookbookFileDef(BaseModel):
+    template: str
+    output: str
+    purpose: str
+
+
+class CookbookResponse(BaseModel):
+    id: str
+    name: str
+    stack: str
+    description: str
+    default_port: int
+    default_healthcheck_path: str
+    default_runtime_version: str
+    files: list[CookbookFileDef]
+
+
+class CookbookPreviewRequest(BaseModel):
+    app_name: str = Field(..., pattern=r"^[a-z0-9][a-z0-9-]{1,48}$")
+    repo_full_name: str = Field(..., pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    branch: str = Field(default="main", min_length=1, max_length=100)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    healthcheck_path: str | None = Field(default=None, pattern=r"^/.*")
+    runtime_version: str | None = Field(default=None, min_length=1, max_length=20)
+    image_tag: str = Field(default="latest", min_length=1, max_length=80)
+
+
+class RenderedFile(BaseModel):
+    output: str
+    purpose: str
+    content: str
+
+
+class CookbookPreviewResponse(BaseModel):
+    cookbook_id: str
+    files: list[RenderedFile]
+
+
+# --- Aplicações e Deploys ---
+
+
+class AppCreate(BaseModel):
+    name: str = Field(..., pattern=r"^[a-z0-9][a-z0-9-]{1,48}$")
+    repo_full_name: str = Field(..., pattern=r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+    branch: str = Field(default="main", min_length=1, max_length=100)
+    cookbook_id: str = Field(..., min_length=2, max_length=60)
+    server_id: str = Field(..., min_length=2, max_length=64)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    healthcheck_path: str | None = Field(default=None, pattern=r"^/.*")
+
+
+class AppResponse(BaseModel):
+    id: str
+    name: str
+    repo_full_name: str
+    branch: str
+    cookbook_id: str
+    server_id: str
+    port: int
+    healthcheck_path: str
+    active_tag: str | None = None
+    status: str
+    env_keys: list[str]
+    created_at: str
+
+
+class AppEnvUpdate(BaseModel):
+    env_vars: dict[str, str] = Field(default_factory=dict)
+
+
+class DeployRequest(BaseModel):
+    image_tag: str = Field(..., min_length=1, max_length=80)
+
+
+class DeploymentResponse(BaseModel):
+    id: str
+    app_id: str
+    image_tag: str
+    action: str
+    status: str
+    healthcheck_http: int
+    created_at: str
+
+
+class AppLogsResponse(BaseModel):
+    app_id: str
+    lines: list[str]

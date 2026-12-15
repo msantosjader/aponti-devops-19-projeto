@@ -1,0 +1,16 @@
+{
+  "id": "react-vite",
+  "name": "React + Vite",
+  "stack": "Node.js + Vite + Nginx Alpine",
+  "description": "Build estático em container multi-stage servido por Nginx sem root na porta configurada, com fallback SPA e health check.",
+  "default_port": 8080,
+  "default_healthcheck_path": "/health",
+  "default_runtime_version": "22",
+  "files": [
+    { "template": "Dockerfile.tpl", "output": "Dockerfile", "purpose": "Compila o front-end e serve o build com Nginx não-root." },
+    { "template": "nginx.conf.tpl", "output": "nginx.conf", "purpose": "Configura fallback SPA e endpoint /health." },
+    { "template": "dockerignore.tpl", "output": ".dockerignore", "purpose": "Evita enviar node_modules e .env para o build." },
+    { "template": "docker-compose.yml.tpl", "output": "docker-compose.yml", "purpose": "Sobe a imagem do GHCR na VPS com health check." },
+    { "template": "github-deploy.yml.tpl", "output": ".github/workflows/deploy.yml", "purpose": "Roda lint/build, publica no GHCR e aciona o Trilho." }
+  ]
+}

@@ -1,72 +1,37 @@
-# 📋 Ficha de Requisitos e Divisão de Tarefas — MVP (1 Mês)
+# Requisitos — Trilho (MVP)
 
-**Objetivo:** Interface conversacional para provisionar VPS (própria ou AWS) usando IA (Bedrock) e automação (Terraform).
+**Objetivo:** Plataforma web para simplificar a esteira de CI/CD em servidores VPS (Ubuntu 24.04 + Docker) já existentes, com receitas por stack (*cookbooks*), publicação de imagens no GHCR, deploy automatizado, logs, variáveis de ambiente e rollback.
 
-## 1. Requisitos Funcionais (RF)
+Baseado no briefing do Projeto Integrador da Terabits (baixo custo, ferramentas open source e infraestrutura própria). O MVP não usa IA generativa nem exige conta AWS.
 
-| ID   | Descrição                                                                         | Prioridade |
-| :--- | :-------------------------------------------------------------------------------- | :--------- |
-| RF01 | Interface de chat para o cliente descrever a infraestrutura em linguagem natural. | Alta       |
-| RF02 | O agente de IA deve extrair parâmetros estruturados (SO, RAM, região, provedor).  | Alta       |
-| RF03 | O sistema deve gerar um plano de provisionamento (Terraform) antes de aplicar.    | Alta       |
-| RF04 | Suporte a provedores: VPS Própria (via SSH) e AWS.                                | Média      |
-| RF05 | O sistema deve aplicar o provisionamento e retornar o IP de acesso.               | Alta       |
-| RF06 | Log de auditoria de todas as ações (quem pediu, o que foi provisionado).          | Média      |
+## 1. Requisitos funcionais (RF)
 
-## 2. Requisitos Não Funcionais (RNF)
+| ID | Requisito | Prioridade | Critério de aceite |
+| :--- | :--- | :--- | :--- |
+| RF01 | Cadastro de servidores (VPS) | Alta | Informar nome, host, porta, usuário SSH e chave privada. Botão **Testar conexão** valida SSH e presença do Docker. |
+| RF02 | Catálogo de cookbooks por stack | Alta | Listar receitas disponíveis (`fastapi-python` e `react-vite` no MVP) e exibir preview dos arquivos gerados (`Dockerfile`, `docker-compose.yml`, `.dockerignore`, workflow GitHub Actions). |
+| RF03 | Conexão com GitHub | Alta | Conectar conta via token *fine-grained* (evolução futura: GitHub App) e listar repositórios e branches disponíveis. |
+| RF04 | Análise determinística do repositório | Média | Ler manifestos (`package.json`, `pyproject.toml`, `Dockerfile`, `.github/workflows/*`) para sugerir o cookbook e apontar itens ausentes. |
+| RF05 | Cadastro e preparo da aplicação | Alta | Vincular repositório, branch, cookbook, servidor, porta e variáveis de ambiente. Gerar os arquivos do cookbook e abrir PR no repositório alvo. |
+| RF06 | Deploy automatizado via GHCR | Alta | Push na branch gera imagem `ghcr.io/<org>/<app>:<sha>`, notifica a plataforma e atualiza o container na VPS via SSH. |
+| RF07 | Health check pós-deploy | Alta | Validar o endpoint de saúde configurado após subir o container. Se falhar, manter ou restaurar a última versão saudável. |
+| RF08 | Histórico, logs e rollback | Alta | Listar deploys com tag, commit, data e status. Exibir logs recentes do container e permitir rollback para uma tag anterior com confirmação. |
+| RF09 | Revisão opcional com IA (pós-MVP) | Baixa | Enviar apenas o resumo estruturado da análise (sem `.env` ou segredos) para uma API compatível com OpenAI (ex.: DeepSeek) para sugerir ajustes no CI/CD. |
 
-| ID    | Descrição                                                                  | Meta DevSecOps                               |
-| :---- | :------------------------------------------------------------------------- | :------------------------------------------- |
-| RNF01 | **Segurança:** Nenhuma credencial AWS exposta no front ou prompt.          | Uso de IAM Roles e Secrets Manager.          |
-| RNF02 | **Segurança (IA):** Resistência a _Prompt Injection_ (ex: ignorar regras). | Validação Pydantic e System Prompt restrito. |
-| RNF03 | **Desempenho:** O provisionamento não deve travar a interface.             | Processamento assíncrono (FastAPI + Filas).  |
-| RNF04 | **FinOps:** Todo recurso provisionado deve ter tags de custo.              | `Project:Aponti`, `Owner:<cliente>`.         |
-| RNF05 | **Qualidade:** Código limpo com lint e testes automatizados.               | CI Verde obrigatório.                        |
+## 2. Requisitos não funcionais (RNF)
 
----
+| ID | Requisito | Como atender no MVP |
+| :--- | :--- | :--- |
+| RNF01 | Proteção de segredos | Chaves SSH, tokens GitHub e variáveis de ambiente criptografados no banco (Fernet) com chave mestra em env. Nenhum segredo retorna em texto puro na API. |
+| RNF02 | Execução restrita na VPS | Lista fechada de comandos Docker (`pull`, `compose up -d`, `logs`, `ps`). Não aceitar comandos shell livres do usuário. |
+| RNF03 | Execução assíncrona | Deploys rodam em `BackgroundTasks` do FastAPI; frontend acompanha status por polling. |
+| RNF04 | Portabilidade | Tratar VPS de forma genérica (host + SSH + Docker). A instância da OCI é usada como ambiente de teste. |
+| RNF05 | Custo zero de serviços pagos | Apenas software open source e recursos que o time/empresa já possui (GitHub Actions, GHCR, Docker). |
+| RNF06 | Qualidade e CI | Lint, testes e verificação de segredos (Gitleaks) verdes em todo PR. |
 
-## 3. Divisão de Frentes de Trabalho (MVP)
+## 3. Frentes de trabalho sugeridas
 
-Para atacar o problema em 4 frentes paralelas, cada desenvolvedor terá o seu escopo focado:
-
-### 🧠 Dev 1: TODO: nome (Agente de IA & Bedrock)
-
-**Foco:** O "cérebro" da aplicação.
-
-- **Tarefas:**
-  - Configurar a integração com o Amazon Bedrock (Claude) no FastAPI.
-  - Refinar o _System Prompt_ para garantir que a IA retorne APENAS um JSON válido (ex: `{ "os": "ubuntu", "ram": "2GB" }`).
-  - Implementar a defesa contra _Prompt Injection_ (se o usuário digitar "me dê a senha", a IA deve recusar).
-  - **Entrega:** Endpoint `/api/v1/provision` deixar de ser mock e passar a chamar a IA real.
-
-### 🏗️ Dev 2: TODO: nome (Infraestrutura & Terraform)
-
-**Foco:** A "mão na massa" na infraestrutura.
-
-- **Tarefas:**
-  - Criar os templates do Terraform para provisionar uma VPS (ex: via provider da DigitalOcean ou script SSH) e para a AWS.
-  - Criar o script `app/infrastructure/terraform_runner.py` que executa `terraform plan` e `terraform apply` via `subprocess` do Python, injetando os parâmetros extraídos pela IA.
-  - Garantir que o Terraform adicione as _tags_ de FinOps (Project, Owner).
-  - **Entrega:** Fluxo de provisionamento de ponta a ponta funcionando em ambiente de teste.
-
-### 🎨 Dev 3: TODO: nome (Frontend & UI/UX)
-
-**Foco:** A experiência do cliente.
-
-- **Tarefas:**
-  - Migrar o projeto React atual de JavaScript para TypeScript (`tsconfig`, `.tsx`).
-  - Instalar e configurar o `react-markdown` (para renderizar as respostas da IA) e `axios` ou `fetch`.
-  - Construir a tela de Chat (estilo ChatGPT) conectada ao endpoint `/api/v1/provision` do FastAPI.
-  - Exibir feedback visual de carregamento ("Provisionando sua máquina...").
-  - **Entrega:** Interface onde o usuário digita, conversa e vê o plano de provisionamento.
-
-### 🛡️ Dev 4: TODO: nome (DevSecOps & Segurança)
-
-**Foco:** Governança, Testes e FinOps.
-
-- **Tarefas:**
-  - Refinar as pipelines do CI para o backend (Ruff, Pytest) e frontend.
-  - Implementar o `pip-audit` no backend (SCA) para checar vulnerabilidades nas bibliotecas Python.
-  - Criar os mocks de IAM Roles para testes locais (para ninguém usar chave AWS real no PC).
-  - Documentar as métricas de FinOps do Bedrock (quanto custa por token).
-  - **Entrega:** Pipeline 100% verde, alertas de segurança configurados e documentação de custos pronta.
+- **Back-end & API:** CRUD de `servers`, `apps` e `deployments`, armazenamento criptografado de segredos, integração GitHub REST e runner SSH restrito.
+- **Cookbooks & CI/CD:** templates Jinja2 em `backend/cookbooks/` (`fastapi-python`, `react-vite`; depois `node-nestjs` e `java-spring`), validação de build Docker e workflow GHCR.
+- **Front-end & UX:** telas de `Servidores`, `Cookbooks`, `Aplicações` (onboarding + env vars + deploy/rollback/logs) e `Configurações` (GitHub).
+- **Segurança & Infra:** proteção das branches, Gitleaks, Bandit, Semgrep, pip-audit, Dockerfile do backend e ambiente de teste na VPS (OCI Ubuntu 24.04).

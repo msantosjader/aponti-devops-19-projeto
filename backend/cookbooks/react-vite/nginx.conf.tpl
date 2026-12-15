@@ -1,0 +1,17 @@
+server {
+    listen ${port};
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    location = ${healthcheck_path} {
+        access_log off;
+        return 200 "ok";
+        add_header Content-Type text/plain;
+    }
+
+    location / {
+        try_files $$uri $$uri/ /index.html;
+    }
+}

@@ -11,8 +11,92 @@ def test_health_check():
     assert response.json() == {"status": "ok"}
 
 
-def test_provision_invalid_provider():
-    response = client.post(
-        "/api/v1/provision", json={"prompt": "Quero um servidor", "provider": "invalid"}
+def test_list_and_preview_cookbooks():
+    response = client.get("/api/v1/cookbooks")
+    assert response.status_code == 200
+    ids = [item["id"] for item in response.json()]
+    assert "fastapi-python" in ids
+    assert "react-vite" in ids
+
+    preview = client.post(
+        "/api/v1/cookbooks/fastapi-python/preview",
+        json={
+            "app_name": "api-demo",
+            "repo_full_name": "terabits/api-demo",
+            "branch": "main",
+            "port": 8000,
+        },
     )
-    assert response.status_code == 422
+    assert preview.status_code == 200
+    files = {item["output"]: item["content"] for item in preview.json()["files"]}
+    assert "Dockerfile" in files
+    assert "ghcr.io/terabits/api-demo" in files["docker-compose.yml"]
+    assert "${{ github.sha }}" in files[".github/workflows/deploy.yml"]
+
+
+def test_cookbook_not_found():
+    response = client.post(
+        "/api/v1/cookbooks/inexistente/preview",
+        json={"app_name": "api-demo", "repo_full_name": "terabits/api-demo"},
+    )
+    assert response.status_code == 404
+
+
+def test_server_app_deploy_and_rollback_flow():
+    server_res = client.post(
+        "/api/v1/servers",
+        json={
+            "name": "oci-vps-teste",
+            "host": "203.0.113.10",
+            "port": 22,
+            "ssh_user": "ubuntu",
+            "ssh_key": "FAKE-SSH-KEY-FOR-TEST-ONLY",
+        },
+    )
+    assert server_res.status_code == 201
+    server = server_res.json()
+    assert server["has_ssh_key"] is True
+    assert "ssh_key" not in server
+
+    test_res = client.post(f"/api/v1/servers/{server['id']}/test")
+    assert test_res.status_code == 200
+    assert test_res.json()["status"] == "simulated_ok"
+
+    app_res = client.post(
+        "/api/v1/apps",
+        json={
+            "name": "portal-cliente",
+            "repo_full_name": "terabits/portal-cliente",
+            "branch": "main",
+            "cookbook_id": "react-vite",
+            "server_id": server["id"],
+        },
+    )
+    assert app_res.status_code == 201
+    app_data = app_res.json()
+    assert app_data["port"] == 8080
+
+    env_res = client.put(
+        f"/api/v1/apps/{app_data['id']}/env",
+        json={"env_vars": {"VITE_API_URL": "https://api.exemplo.com", "PORT": "8080"}},
+    )
+    assert env_res.status_code == 200
+    assert env_res.json()["env_keys"] == ["PORT", "VITE_API_URL"]
+
+    deploy1 = client.post(
+        f"/api/v1/apps/{app_data['id']}/deploy", json={"image_tag": "sha-111"}
+    )
+    assert deploy1.status_code == 201
+    deploy2 = client.post(
+        f"/api/v1/apps/{app_data['id']}/deploy", json={"image_tag": "sha-222"}
+    )
+    assert deploy2.status_code == 201
+
+    rollback = client.post(f"/api/v1/deployments/{deploy1.json()['id']}/rollback")
+    assert rollback.status_code == 201
+    assert rollback.json()["image_tag"] == "sha-111"
+    assert rollback.json()["action"] == "rollback"
+
+    logs = client.get(f"/api/v1/apps/{app_data['id']}/logs")
+    assert logs.status_code == 200
+    assert len(logs.json()["lines"]) >= 3
