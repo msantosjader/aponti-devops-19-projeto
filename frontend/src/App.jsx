@@ -112,6 +112,54 @@ const DEMO_LOGS = {
   ],
 };
 
+const DEFAULT_DOCKERFILE_TPL = `FROM python:3.13-slim
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+CMD ["python", "main.py"]
+`;
+
+const DEFAULT_COMPOSE_TPL = `services:
+  \${app_name}:
+    image: ghcr.io/\${repo_full_name}:\${image_tag}
+    container_name: \${app_name}
+    restart: unless-stopped
+    ports:
+      - "\${port}:\${port}"
+`;
+
+const DEFAULT_WORKFLOW_TPL = [
+  'name: Deploy (${app_name})',
+  '',
+  'on:',
+  '  push:',
+  '    branches: [${branch}]',
+  '',
+  'permissions:',
+  '  contents: read',
+  '  packages: write',
+  '',
+  'jobs:',
+  '  build-and-push:',
+  '    runs-on: ubuntu-24.04',
+  '    steps:',
+  '      - uses: actions/checkout@v4',
+  '      - uses: docker/login-action@v3',
+  '        with:',
+  '          registry: ghcr.io',
+  '          username: ${{ github.actor }}',
+  '          password: ${{ secrets.GITHUB_TOKEN }}',
+  '      - uses: docker/build-push-action@v6',
+  '        with:',
+  '          context: .',
+  '          push: true',
+  '          tags: ghcr.io/${repo_full_name}:${{ github.sha }}',
+  '',
+]
+  .join('\n')
+  .replaceAll('${{', '$${{');
+
 function makeId(prefix) {
   return `${prefix}-${crypto.randomUUID()}`;
 }
@@ -216,6 +264,17 @@ function App() {
   const [repoBranches, setRepoBranches] = useState([]);
   const [envForm, setEnvForm] = useState({ key: '', value: '', kind: 'runtime' });
   const [generatedWebhookToken, setGeneratedWebhookToken] = useState(null);
+  const [newCookbook, setNewCookbook] = useState({
+    id: '',
+    name: '',
+    stack: '',
+    default_port: 8000,
+    default_healthcheck_path: '/health',
+    default_runtime_version: '3.13',
+    dockerfile: DEFAULT_DOCKERFILE_TPL,
+    compose: DEFAULT_COMPOSE_TPL,
+    workflow: DEFAULT_WORKFLOW_TPL,
+  });
 
   const [serverForm, setServerForm] = useState({
     name: '',
@@ -543,6 +602,65 @@ function App() {
     }
   };
 
+  const handleCreateCookbook = async (event) => {
+    event.preventDefault();
+    setFeedback(null);
+    if (demoMode) {
+      showError(new Error('Suba o backend para criar um cookbook real.'));
+      return;
+    }
+    try {
+      const created = await api.createCookbook({
+        id: newCookbook.id.trim().toLowerCase(),
+        name: newCookbook.name.trim(),
+        stack: newCookbook.stack.trim(),
+        default_port: Number(newCookbook.default_port),
+        default_healthcheck_path: newCookbook.default_healthcheck_path.trim() || '/health',
+        default_runtime_version: newCookbook.default_runtime_version.trim() || 'latest',
+        files: [
+          {
+            output: 'Dockerfile',
+            purpose: 'Empacota a aplicação.',
+            content: newCookbook.dockerfile,
+          },
+          {
+            output: 'docker-compose.yml',
+            purpose: 'Sobe a imagem do GHCR na VPS.',
+            content: newCookbook.compose,
+          },
+          {
+            output: '.github/workflows/deploy.yml',
+            purpose: 'Faz build e publica no GHCR.',
+            content: newCookbook.workflow,
+          },
+        ],
+      });
+      await loadAll();
+      setPreviewState((prev) => ({ ...prev, cookbook_id: created.id }));
+      setAppForm((prev) => ({ ...prev, cookbook_id: created.id }));
+      setNewCookbook((prev) => ({ ...prev, id: '', name: '', stack: '' }));
+      showOk(`Cookbook "${created.name}" criado e já disponível no dropdown.`);
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleOpenCreateCookbookForStack = (stackLabel) => {
+    const slug = stackLabel
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40);
+    setNewCookbook((prev) => ({
+      ...prev,
+      id: slug || 'custom-stack',
+      name: stackLabel,
+      stack: stackLabel,
+    }));
+    setTab('cookbooks');
+    setFeedback(null);
+  };
+
   const handlePreviewCookbook = async (event) => {
     event.preventDefault();
     setFeedback(null);
@@ -862,6 +980,91 @@ function App() {
               <h2>Cookbooks</h2>
             </div>
 
+            <form className="card" onSubmit={handleCreateCookbook}>
+              <h3>Criar novo cookbook</h3>
+              <div className="grid-2">
+                <div className="field">
+                  <label htmlFor="ncb-id">ID (slug)</label>
+                  <input
+                    id="ncb-id"
+                    required
+                    placeholder="python-generic"
+                    value={newCookbook.id}
+                    onChange={(e) => setNewCookbook({ ...newCookbook, id: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="ncb-name">Nome</label>
+                  <input
+                    id="ncb-name"
+                    required
+                    placeholder="Python (Genérico)"
+                    value={newCookbook.name}
+                    onChange={(e) => setNewCookbook({ ...newCookbook, name: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="ncb-stack">Stack</label>
+                  <input
+                    id="ncb-stack"
+                    required
+                    placeholder="Python 3.13"
+                    value={newCookbook.stack}
+                    onChange={(e) => setNewCookbook({ ...newCookbook, stack: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="ncb-port">Porta padrão</label>
+                  <input
+                    id="ncb-port"
+                    type="number"
+                    min="1"
+                    max="65535"
+                    value={newCookbook.default_port}
+                    onChange={(e) =>
+                      setNewCookbook({ ...newCookbook, default_port: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="ncb-df">Dockerfile</label>
+                <textarea
+                  id="ncb-df"
+                  required
+                  value={newCookbook.dockerfile}
+                  onChange={(e) =>
+                    setNewCookbook({ ...newCookbook, dockerfile: e.target.value })
+                  }
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="ncb-dc">docker-compose.yml</label>
+                <textarea
+                  id="ncb-dc"
+                  required
+                  value={newCookbook.compose}
+                  onChange={(e) => setNewCookbook({ ...newCookbook, compose: e.target.value })}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="ncb-wf">.github/workflows/deploy.yml</label>
+                <textarea
+                  id="ncb-wf"
+                  required
+                  value={newCookbook.workflow}
+                  onChange={(e) => setNewCookbook({ ...newCookbook, workflow: e.target.value })}
+                />
+                <span className="hint">
+                  Salvo em <code>backend/cookbooks/&lt;id&gt;/</code> e listado na hora no
+                  dropdown de aplicações.
+                </span>
+              </div>
+              <button className="btn btn-primary" type="submit">
+                Salvar cookbook
+              </button>
+            </form>
+
             <form className="card" onSubmit={handlePreviewCookbook}>
               <h3>Preview dos arquivos gerados</h3>
               <div className="grid-2">
@@ -1040,9 +1243,22 @@ function App() {
               {!analyzingRepo && repoAnalysis && (
                 <div className="card" style={{ marginTop: '0.5rem', marginBottom: '0.9rem' }}>
                   <strong>Análise (sem IA):</strong> {repoAnalysis.detected_stack}
-                  {repoAnalysis.suggested_cookbook && (
+                  {repoAnalysis.suggested_cookbook ? (
                     <div className="hint">
                       Cookbook sugerido: <code>{repoAnalysis.suggested_cookbook}</code>
+                    </div>
+                  ) : (
+                    <div className="row-actions" style={{ marginTop: '0.45rem' }}>
+                      <span className="hint">Sem cookbook pronto para esta stack.</span>
+                      <button
+                        className="btn"
+                        type="button"
+                        onClick={() =>
+                          handleOpenCreateCookbookForStack(repoAnalysis.detected_stack)
+                        }
+                      >
+                        Criar cookbook para essa stack
+                      </button>
                     </div>
                   )}
                   {repoAnalysis.warnings.length > 0 && (

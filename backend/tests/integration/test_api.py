@@ -226,3 +226,45 @@ def test_repo_analyze_and_webhook_deploy(monkeypatch):
     )
     assert ok.status_code == 201
     assert ok.json()["image_tag"] == "sha-ok-999"
+
+
+def test_create_cookbook_in_temp_dir(tmp_path, monkeypatch):
+    from app.core.config import settings
+
+    cookbooks_dir = tmp_path / "cookbooks"
+    cookbooks_dir.mkdir()
+    monkeypatch.setattr(settings, "cookbooks_dir", cookbooks_dir)
+
+    res = client.post(
+        "/api/v1/cookbooks",
+        json={
+            "id": "python-generic",
+            "name": "Python (Genérico)",
+            "stack": "Python 3.13",
+            "default_port": 8000,
+            "files": [
+                {
+                    "output": "Dockerfile",
+                    "purpose": "Empacota a aplicação.",
+                    "content": 'FROM python:3.13-slim\nCMD ["python", "main.py"]\n',
+                }
+            ],
+        },
+    )
+    assert res.status_code == 201
+    assert res.json()["id"] == "python-generic"
+
+    listing = client.get("/api/v1/cookbooks")
+    assert listing.status_code == 200
+    assert listing.json()[0]["id"] == "python-generic"
+
+    dup = client.post(
+        "/api/v1/cookbooks",
+        json={
+            "id": "python-generic",
+            "name": "Duplicado",
+            "stack": "Python 3.13",
+            "files": [{"output": "Dockerfile", "content": "FROM python:3.13-slim\n"}],
+        },
+    )
+    assert dup.status_code == 409

@@ -34,6 +34,8 @@ export const api = {
   testServer: (serverId) => request(`/api/v1/servers/${serverId}/test`, { method: 'POST' }),
 
   listCookbooks: () => request('/api/v1/cookbooks'),
+  createCookbook: (payload) =>
+    request('/api/v1/cookbooks', { method: 'POST', body: JSON.stringify(payload) }),
   previewCookbook: (cookbookId, payload) =>
     request(`/api/v1/cookbooks/${cookbookId}/preview`, {
       method: 'POST',

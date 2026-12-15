@@ -72,3 +72,54 @@ def render_cookbook(
             }
         )
     return rendered
+
+
+def create_cookbook(
+    *,
+    cookbook_id: str,
+    name: str,
+    stack: str,
+    description: str,
+    default_port: int,
+    default_healthcheck_path: str,
+    default_runtime_version: str,
+    files: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Cria um novo cookbook em backend/cookbooks/<id>/ e retorna o manifest."""
+    if get_cookbook(cookbook_id) is not None:
+        raise FileExistsError(f"Cookbook '{cookbook_id}' já existe.")
+
+    target_dir = (settings.cookbooks_dir / cookbook_id).resolve()
+    base_dir = settings.cookbooks_dir.resolve()
+    if base_dir not in target_dir.parents:
+        raise ValueError("Identificador de cookbook inválido.")
+
+    target_dir.mkdir(parents=True, exist_ok=False)
+
+    manifest_files: list[dict[str, str]] = []
+    for index, file_def in enumerate(files):
+        safe_name = f"file-{index}-{Path(file_def['output']).name}.tpl"
+        (target_dir / safe_name).write_text(file_def["content"], encoding="utf-8")
+        manifest_files.append(
+            {
+                "template": safe_name,
+                "output": file_def["output"],
+                "purpose": file_def["purpose"],
+            }
+        )
+
+    manifest = {
+        "id": cookbook_id,
+        "name": name,
+        "stack": stack,
+        "description": description,
+        "default_port": default_port,
+        "default_healthcheck_path": default_healthcheck_path,
+        "default_runtime_version": default_runtime_version,
+        "files": manifest_files,
+    }
+    (target_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return manifest

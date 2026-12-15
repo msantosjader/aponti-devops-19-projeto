@@ -71,6 +71,23 @@ class CookbookPreviewResponse(BaseModel):
     files: list[RenderedFile]
 
 
+class CookbookFileInput(BaseModel):
+    output: str = Field(..., min_length=1, max_length=120)
+    purpose: str = Field(default="Arquivo gerado pelo cookbook.", max_length=200)
+    content: str = Field(..., min_length=1)
+
+
+class CookbookCreateRequest(BaseModel):
+    id: str = Field(..., pattern=r"^[a-z0-9][a-z0-9-]{1,48}$")
+    name: str = Field(..., min_length=2, max_length=80)
+    stack: str = Field(..., min_length=2, max_length=120)
+    description: str = Field(default="Cookbook customizado criado pelo Trilho.", max_length=300)
+    default_port: int = Field(default=8000, ge=1, le=65535)
+    default_healthcheck_path: str = Field(default="/health", pattern=r"^/.*")
+    default_runtime_version: str = Field(default="latest", min_length=1, max_length=20)
+    files: list[CookbookFileInput] = Field(..., min_length=1)
+
+
 # --- Aplicações e Deploys ---
 
 
