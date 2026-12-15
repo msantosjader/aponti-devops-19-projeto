@@ -221,17 +221,17 @@ function OverviewPage({ onNavigate }) {
           <h3>Dentro do MVP</h3>
           <ul className="plain-list">
             <li>Servidores VPS via SSH real (teste de conexão + checagem de Docker)</li>
+            <li>Deploy real via SSH (clone/pull, build Docker, logs ao vivo e rollback)</li>
             <li>Cookbooks: FastAPI, React + Vite, Next.js, Django (e criação pela UI)</li>
             <li>Scanner determinístico de repositório (sem IA) + dropdown de branches</li>
-            <li>SQLite local, histórico, logs, rollback por tag e webhook de deploy</li>
-            <li>Variáveis de ambiente (<code>runtime</code> e <code>build</code>)</li>
+            <li>SQLite local, webhook de deploy e env vars (<code>runtime</code> e <code>build</code>)</li>
           </ul>
         </div>
 
         <div className="card">
           <h3>Fica para depois</h3>
           <ul className="plain-list">
-            <li>Deploy SSH real (pull GHCR, compose up, health check e rollback automático)</li>
+            <li>Deploy via GHCR + health check HTTP com rollback automático</li>
             <li>Criptografia Fernet em repouso e Postgres para produção</li>
             <li>GitHub App + envio automático de secrets (<code>pynacl</code>)</li>
             <li>Preview temporário por PR e escuta automática de push</li>
