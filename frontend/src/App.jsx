@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmModal } from './components/ConfirmModal.jsx';
+import {
+  IconApps,
+  IconBook,
+  IconBrand,
+  IconGit,
+  IconOverview,
+  IconServer,
+  IconTrash,
+} from './components/Icons.jsx';
+import { ToastStack } from './components/ToastStack.jsx';
 import { api } from './services/api.js';
 
 const TABS = [
-  { id: 'about', label: 'Visão geral' },
-  { id: 'apps', label: 'Aplicações' },
-  { id: 'servers', label: 'Servidores (VPS)' },
-  { id: 'cookbooks', label: 'Cookbooks' },
-  { id: 'github', label: 'GitHub' },
+  { id: 'about', label: 'Visão geral', Icon: IconOverview },
+  { id: 'apps', label: 'Aplicações', Icon: IconApps },
+  { id: 'servers', label: 'Servidores (VPS)', Icon: IconServer },
+  { id: 'cookbooks', label: 'Cookbooks', Icon: IconBook },
+  { id: 'github', label: 'GitHub', Icon: IconGit },
 ];
 
 const DEMO_SERVERS = [
@@ -17,7 +28,7 @@ const DEMO_SERVERS = [
     port: 22,
     ssh_user: 'ubuntu',
     has_ssh_key: true,
-    status: 'simulated_ok',
+    status: 'online',
   },
 ];
 
@@ -32,17 +43,14 @@ const DEMO_COOKBOOKS = [
       {
         output: 'Dockerfile',
         purpose: 'Empacota a API sem privilégios de root.',
-        content: 'FROM python:3.13-slim\nWORKDIR /app\nUSER app\nEXPOSE 8000\nCMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]',
+        content:
+          'FROM python:3.13-slim\nWORKDIR /app\nUSER app\nEXPOSE 8000\nCMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]',
       },
       {
         output: 'docker-compose.yml',
         purpose: 'Sobe a imagem do GHCR na VPS com health check.',
-        content: 'services:\n  api-demo:\n    image: ghcr.io/terabits/api-demo:latest\n    ports:\n      - "8000:8000"\n    restart: unless-stopped',
-      },
-      {
-        output: '.github/workflows/deploy.yml',
-        purpose: 'Testa, publica a imagem no GHCR e aciona o Trilho.',
-        content: 'on:\n  push:\n    branches: [main]\njobs:\n  build-and-push:\n    runs-on: ubuntu-24.04',
+        content:
+          'services:\n  api-demo:\n    image: ghcr.io/terabits/api-demo:latest\n    ports:\n      - "8000:8000"\n    restart: unless-stopped',
       },
     ],
   },
@@ -56,12 +64,8 @@ const DEMO_COOKBOOKS = [
       {
         output: 'Dockerfile',
         purpose: 'Compila o front-end e serve o build com Nginx não-root.',
-        content: 'FROM node:22-alpine AS builder\nRUN npm ci && npm run build\nFROM nginx:stable-alpine\nUSER appuser\nEXPOSE 8080',
-      },
-      {
-        output: 'nginx.conf',
-        purpose: 'Configura fallback SPA e endpoint /health.',
-        content: 'server {\n  listen 8080;\n  location = /health { return 200 "ok"; }\n  location / { try_files $uri $uri/ /index.html; }\n}',
+        content:
+          'FROM node:22-alpine AS builder\nRUN npm ci && npm run build\nFROM nginx:stable-alpine\nUSER appuser\nEXPOSE 8080',
       },
     ],
   },
@@ -80,6 +84,7 @@ const DEMO_APPS = [
     active_tag: 'sha-9f4c21a',
     status: 'healthy',
     env_keys: ['VITE_API_URL'],
+    env_items: [{ key: 'VITE_API_URL', kind: 'build' }],
   },
 ];
 
@@ -107,8 +112,8 @@ const DEMO_DEPLOYMENTS = {
 const DEMO_LOGS = {
   'demo-app-1': [
     '[demo] Aplicação "portal-cliente" cadastrada.',
-    '[demo] Pull de ghcr.io/terabits/portal-cliente:sha-9f4c21a concluído.',
-    '[demo] Health check /health -> HTTP 200.',
+    '[demo] Build de trilho/portal-cliente:sha-9f4c21a concluído.',
+    '[demo] Container ativo na porta 8080.',
   ],
 };
 
@@ -166,19 +171,21 @@ function makeId(prefix) {
 
 function StatusBadge({ status }) {
   const isOk = status === 'healthy' || status === 'simulated_ok' || status === 'online';
-  return <span className={`badge ${isOk ? 'badge-ok' : ''}`}>{status}</span>;
+  const isErr = status === 'offline' || status === 'failed';
+  const cls = isOk ? 'badge-ok' : isErr ? 'badge-err' : '';
+  return <span className={`badge ${cls}`}>{status}</span>;
 }
 
 function OverviewPage({ onNavigate }) {
   return (
-    <>
+    <section className="page-section">
       <div className="page-header">
         <h2>Trilho — visão geral</h2>
       </div>
 
       <div className="card">
         <h3>O problema que resolvemos</h3>
-        <p>
+        <p style={{ margin: 0, color: '#334155' }}>
           Pelo briefing da Terabits, a empresa já tem VPS Ubuntu 24.04, Docker, GitHub e GHCR, mas
           parte do deploy ainda é manual. Isso gera falta de padrão entre projetos, risco de erro em
           atualizações e dificuldade para voltar uma versão quando algo quebra.
@@ -189,24 +196,23 @@ function OverviewPage({ onNavigate }) {
         <h3>Como funciona em 4 passos</h3>
         <ol className="steps-list">
           <li>
-            <strong>Conectar a VPS:</strong> cadastra host, usuário e chave SSH (nunca exibida
-            depois do envio) e valida conexão e Docker.
+            <strong>Conectar a VPS:</strong> cadastra host, usuário e chave SSH (criptografada com
+            Fernet) e valida conexão e Docker.
           </li>
           <li>
-            <strong>Escolher o cookbook:</strong> seleciona a receita da stack (ex.: FastAPI ou
-            React + Vite) com <code>Dockerfile</code>, <code>docker-compose.yml</code> e workflow do
-            GitHub Actions.
+            <strong>Escolher o cookbook:</strong> seleciona a receita da stack (FastAPI, React +
+            Vite, Next.js, Django ou criada pela própria interface).
           </li>
           <li>
-            <strong>Preparar o repositório:</strong> revisa o preview dos arquivos e abre um PR no
-            repositório para publicar imagens no GHCR.
+            <strong>Analisar o repositório:</strong> detecta a stack, lista arquivos já existentes e
+            lê as chaves de <code>.env.example</code>.
           </li>
           <li>
-            <strong>Deploy, logs e rollback:</strong> acompanha o histórico de tags, lê logs do
-            container, valida o health check e reverte para uma tag anterior com confirmação.
+            <strong>Deploy, logs e rollback:</strong> builda na VPS via SSH, acompanha logs ao vivo
+            do container e reverte para uma tag anterior com confirmação.
           </li>
         </ol>
-        <div className="row-actions" style={{ marginTop: '0.75rem' }}>
+        <div className="row-actions" style={{ marginTop: '0.9rem' }}>
           <button className="btn btn-primary" type="button" onClick={() => onNavigate('apps')}>
             Abrir aplicações
           </button>
@@ -223,8 +229,8 @@ function OverviewPage({ onNavigate }) {
             <li>Servidores VPS via SSH real (teste de conexão + checagem de Docker)</li>
             <li>Deploy real via SSH (clone/pull, build Docker, logs ao vivo e rollback)</li>
             <li>Cookbooks: FastAPI, React + Vite, Next.js, Django (e criação pela UI)</li>
-            <li>Scanner determinístico de repositório (sem IA) + dropdown de branches</li>
-            <li>SQLite local, webhook de deploy e env vars (<code>runtime</code> e <code>build</code>)</li>
+            <li>Scanner determinístico (sem IA), dropdown de branches e leitura de env vars</li>
+            <li>SQLite local com Fernet, webhook de deploy e remoção com confirmação</li>
           </ul>
         </div>
 
@@ -232,14 +238,14 @@ function OverviewPage({ onNavigate }) {
           <h3>Fica para depois</h3>
           <ul className="plain-list">
             <li>Deploy via GHCR + health check HTTP com rollback automático</li>
-            <li>Criptografia Fernet em repouso e Postgres para produção</li>
+            <li>Postgres para produção</li>
             <li>GitHub App + envio automático de secrets (<code>pynacl</code>)</li>
             <li>Preview temporário por PR e escuta automática de push</li>
             <li>Revisão opcional da stack com IA (ex.: GPT/DeepSeek) e métricas</li>
           </ul>
         </div>
       </div>
-    </>
+    </section>
   );
 }
 
@@ -253,7 +259,9 @@ function App() {
   const [selectedAppId, setSelectedAppId] = useState(null);
   const [deploymentsByApp, setDeploymentsByApp] = useState({});
   const [logsByApp, setLogsByApp] = useState({});
-  const [feedback, setFeedback] = useState(null);
+  const [toasts, setToasts] = useState([]);
+  const [confirmModal, setConfirmModal] = useState(null);
+
   const [githubStatus, setGithubStatus] = useState({ connected: false, login: null });
   const [githubToken, setGithubToken] = useState('');
   const [githubRepos, setGithubRepos] = useState([]);
@@ -262,19 +270,7 @@ function App() {
   const [repoAnalysis, setRepoAnalysis] = useState(null);
   const [analyzingRepo, setAnalyzingRepo] = useState(false);
   const [repoBranches, setRepoBranches] = useState([]);
-  const [envForm, setEnvForm] = useState({ key: '', value: '', kind: 'runtime' });
-  const [generatedWebhookToken, setGeneratedWebhookToken] = useState(null);
-  const [newCookbook, setNewCookbook] = useState({
-    id: '',
-    name: '',
-    stack: '',
-    default_port: 8000,
-    default_healthcheck_path: '/health',
-    default_runtime_version: '3.13',
-    dockerfile: DEFAULT_DOCKERFILE_TPL,
-    compose: DEFAULT_COMPOSE_TPL,
-    workflow: DEFAULT_WORKFLOW_TPL,
-  });
+  const [testingServerId, setTestingServerId] = useState(null);
 
   const [serverForm, setServerForm] = useState({
     name: '',
@@ -295,6 +291,8 @@ function App() {
 
   const [deployTag, setDeployTag] = useState('');
   const [deploying, setDeploying] = useState(false);
+  const [envForm, setEnvForm] = useState({ key: '', value: '', kind: 'runtime' });
+  const [generatedWebhookToken, setGeneratedWebhookToken] = useState(null);
   const [previewState, setPreviewState] = useState({
     cookbook_id: 'fastapi-python',
     app_name: 'minha-api',
@@ -302,9 +300,35 @@ function App() {
     branch: 'main',
     files: [],
   });
+  const [newCookbook, setNewCookbook] = useState({
+    id: '',
+    name: '',
+    stack: '',
+    default_port: 8000,
+    default_healthcheck_path: '/health',
+    default_runtime_version: '3.13',
+    dockerfile: DEFAULT_DOCKERFILE_TPL,
+    compose: DEFAULT_COMPOSE_TPL,
+    workflow: DEFAULT_WORKFLOW_TPL,
+  });
 
-  const showError = (err) => setFeedback({ type: 'error', text: err.message });
-  const showOk = (text) => setFeedback({ type: 'ok', text });
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (type, text) => {
+      const id = makeId('toast');
+      setToasts((prev) => [...prev.slice(-3), { id, type, text }]);
+      window.setTimeout(() => dismissToast(id), 4500);
+    },
+    [dismissToast]
+  );
+
+  const showError = useCallback((err) => pushToast('error', err.message), [pushToast]);
+  const showOk = useCallback((text) => pushToast('ok', text), [pushToast]);
+
+  const askConfirm = (config) => setConfirmModal(config);
 
   const enableDemo = useCallback(() => {
     setDemoMode(true);
@@ -317,7 +341,7 @@ function App() {
     setSelectedAppId('demo-app-1');
     setAppForm((prev) => ({
       ...prev,
-      cookbook_id: 'fastapi-python',
+      cookbook_id: '',
       server_id: DEMO_SERVERS[0].id,
     }));
   }, []);
@@ -337,14 +361,9 @@ function App() {
       setCookbooks(cbs);
       setApps(appList);
       setGithubStatus(gh);
-      if (gh.connected) {
-        setGithubRepos(await api.githubRepos());
-      } else {
-        setGithubRepos([]);
-      }
+      setGithubRepos(gh.connected ? await api.githubRepos() : []);
       setAppForm((prev) => ({
         ...prev,
-        cookbook_id: prev.cookbook_id || cbs[0]?.id || '',
         server_id: prev.server_id || srv[0]?.id || '',
       }));
     } catch {
@@ -366,7 +385,7 @@ function App() {
         showError(err);
       }
     },
-    [demoMode]
+    [demoMode, showError]
   );
 
   useEffect(() => {
@@ -391,7 +410,6 @@ function App() {
         setGithubRepos(repos);
         setAppForm((prev) => ({
           ...prev,
-          cookbook_id: prev.cookbook_id || cbs[0]?.id || '',
           server_id: prev.server_id || srv[0]?.id || '',
         }));
       } catch {
@@ -419,11 +437,10 @@ function App() {
     return () => {
       active = false;
     };
-  }, [selectedAppId, demoMode]);
+  }, [selectedAppId, demoMode, showError]);
 
   const handleCreateServer = async (event) => {
     event.preventDefault();
-    setFeedback(null);
     if (demoMode) {
       const created = {
         id: makeId('demo-srv'),
@@ -440,109 +457,64 @@ function App() {
       return;
     }
     try {
-      await api.createServer({
-        ...serverForm,
-        port: Number(serverForm.port),
-      });
+      await api.createServer({ ...serverForm, port: Number(serverForm.port) });
       setServerForm({ name: '', host: '', port: 22, ssh_user: 'ubuntu', ssh_key: '' });
       await loadAll();
-      showOk('Servidor cadastrado. Clique em "Testar conexão" antes de usar.');
-    } catch (err) {
-      showError(err);
-    }
-  };
-
-  const handleDeleteServer = async (srv) => {
-    if (!window.confirm(`Remover o servidor "${srv.name}"?`)) return;
-    setFeedback(null);
-    if (demoMode) {
-      setServers((prev) => prev.filter((item) => item.id !== srv.id));
-      showOk(`Servidor "${srv.name}" removido (modo demo).`);
-      return;
-    }
-    try {
-      await api.deleteServer(srv.id);
-      await loadAll();
-      showOk(`Servidor "${srv.name}" removido.`);
-    } catch (err) {
-      showError(err);
-    }
-  };
-
-  const handleDeleteApp = async (appItem) => {
-    if (!window.confirm(`Remover a aplicação "${appItem.name}" e seus deploys/logs?`)) return;
-    setFeedback(null);
-    if (demoMode) {
-      setApps((prev) => prev.filter((item) => item.id !== appItem.id));
-      if (selectedAppId === appItem.id) setSelectedAppId(null);
-      showOk(`Aplicação "${appItem.name}" removida (modo demo).`);
-      return;
-    }
-    try {
-      await api.deleteApp(appItem.id);
-      if (selectedAppId === appItem.id) setSelectedAppId(null);
-      await loadAll();
-      showOk(`Aplicação "${appItem.name}" removida.`);
-    } catch (err) {
-      showError(err);
-    }
-  };
-
-  const handleDeleteEnv = async (appId, key) => {
-    if (!window.confirm(`Remover a variável "${key}"?`)) return;
-    setFeedback(null);
-    try {
-      await api.deleteAppEnv(appId, key);
-      await loadAll();
-      await loadAppDetails(appId);
-      showOk(`Variável "${key}" removida.`);
-    } catch (err) {
-      showError(err);
-    }
-  };
-
-  const handleDetectAppEnvKeys = async (appItem) => {
-    if (!appItem?.repo_full_name?.includes('/')) return;
-    setFeedback(null);
-    const [owner, repo] = appItem.repo_full_name.split('/', 2);
-    try {
-      const result = await api.githubAnalyzeRepo(owner, repo, appItem.branch || 'main');
-      setRepoAnalysis(result);
-      if ((result.suggested_env_keys || []).length > 0) {
-        showOk(`${result.suggested_env_keys.length} variável(is) encontrada(s) no .env.example.`);
-      } else {
-        showOk('Nenhuma variável encontrada em .env.example neste repositório.');
-      }
+      showOk('Servidor cadastrado. Clique em "Testar conexão" para validar SSH e Docker.');
     } catch (err) {
       showError(err);
     }
   };
 
   const handleTestServer = async (serverId) => {
-    setFeedback(null);
     if (demoMode) {
       setServers((prev) =>
-        prev.map((srv) => (srv.id === serverId ? { ...srv, status: 'simulated_ok' } : srv))
+        prev.map((srv) => (srv.id === serverId ? { ...srv, status: 'online' } : srv))
       );
       showOk('Teste concluído em modo demo.');
       return;
     }
+    setTestingServerId(serverId);
     try {
       const res = await api.testServer(serverId);
       await loadAll();
       if (res.status === 'online') {
         showOk(res.message);
       } else {
-        setFeedback({ type: 'error', text: res.message });
+        pushToast('error', res.message);
       }
     } catch (err) {
       showError(err);
+    } finally {
+      setTestingServerId(null);
     }
+  };
+
+  const handleDeleteServer = (srv) => {
+    askConfirm({
+      title: 'Remover servidor',
+      message: `Tem certeza que deseja remover "${srv.name}" (${srv.host})?`,
+      confirmLabel: 'Remover',
+      danger: true,
+      action: async () => {
+        if (demoMode) {
+          setServers((prev) => prev.filter((item) => item.id !== srv.id));
+          showOk(`Servidor "${srv.name}" removido (modo demo).`);
+          return;
+        }
+        try {
+          await api.deleteServer(srv.id);
+          await loadAll();
+          showOk(`Servidor "${srv.name}" removido.`);
+        } catch (err) {
+          showError(err);
+        }
+      },
+    });
   };
 
   const handleCreateApp = async (event) => {
     event.preventDefault();
-    setFeedback(null);
     if (demoMode) {
       const cb = cookbooks.find((item) => item.id === appForm.cookbook_id);
       const created = {
@@ -557,6 +529,7 @@ function App() {
         active_tag: null,
         status: 'configured',
         env_keys: [],
+        env_items: [],
       };
       setApps((prev) => [...prev, created]);
       setLogsByApp((prev) => ({
@@ -583,10 +556,34 @@ function App() {
     }
   };
 
+  const handleDeleteApp = (appItem) => {
+    askConfirm({
+      title: 'Remover aplicação',
+      message: `Remover "${appItem.name}" junto com histórico de deploys, logs e variáveis?`,
+      confirmLabel: 'Remover',
+      danger: true,
+      action: async () => {
+        if (demoMode) {
+          setApps((prev) => prev.filter((item) => item.id !== appItem.id));
+          if (selectedAppId === appItem.id) setSelectedAppId(null);
+          showOk(`Aplicação "${appItem.name}" removida (modo demo).`);
+          return;
+        }
+        try {
+          await api.deleteApp(appItem.id);
+          if (selectedAppId === appItem.id) setSelectedAppId(null);
+          await loadAll();
+          showOk(`Aplicação "${appItem.name}" removida.`);
+        } catch (err) {
+          showError(err);
+        }
+      },
+    });
+  };
+
   const handleDeploy = async (event) => {
     event.preventDefault();
     if (!selectedAppId) return;
-    setFeedback(null);
     const tag = deployTag.trim() || null;
     if (demoMode) {
       const demoTag = tag || 'demo-sha';
@@ -611,8 +608,7 @@ function App() {
         ...prev,
         [selectedAppId]: [
           ...(prev[selectedAppId] || []),
-          `[demo] DEPLOY iniciado para tag "${demoTag}".`,
-          '[demo] Health check -> HTTP 200.',
+          `[demo] DEPLOY concluído para tag "${demoTag}".`,
         ],
       }));
       setDeployTag('');
@@ -628,7 +624,7 @@ function App() {
       if (dep.status === 'healthy') {
         showOk(`Deploy concluído (tag "${dep.image_tag}").`);
       } else {
-        setFeedback({ type: 'error', text: 'Deploy falhou — veja os logs abaixo.' });
+        pushToast('error', 'Deploy falhou — confira os logs abaixo.');
       }
     } catch (err) {
       showError(err);
@@ -637,9 +633,50 @@ function App() {
     }
   };
 
+  const handleRollback = (deployment) => {
+    askConfirm({
+      title: 'Reverter deploy',
+      message: `Deseja reverter para a tag "${deployment.image_tag}"?`,
+      confirmLabel: 'Reverter',
+      danger: false,
+      action: async () => {
+        if (demoMode) {
+          const dep = {
+            id: makeId('demo-dep'),
+            app_id: selectedAppId,
+            image_tag: deployment.image_tag,
+            action: 'rollback',
+            status: 'healthy',
+            healthcheck_http: 200,
+          };
+          setDeploymentsByApp((prev) => ({
+            ...prev,
+            [selectedAppId]: [dep, ...(prev[selectedAppId] || [])],
+          }));
+          setApps((prev) =>
+            prev.map((item) =>
+              item.id === selectedAppId
+                ? { ...item, active_tag: deployment.image_tag, status: 'healthy' }
+                : item
+            )
+          );
+          showOk(`Rollback concluído para "${deployment.image_tag}" (modo demo).`);
+          return;
+        }
+        try {
+          await api.rollbackDeployment(deployment.id);
+          await loadAll();
+          await loadAppDetails(selectedAppId);
+          showOk(`Rollback concluído para "${deployment.image_tag}".`);
+        } catch (err) {
+          showError(err);
+        }
+      },
+    });
+  };
+
   const handleLoadContainerLogs = async () => {
     if (!selectedAppId || demoMode) return;
-    setFeedback(null);
     try {
       const res = await api.getLogs(selectedAppId, 'container');
       setLogsByApp((prev) => ({ ...prev, [selectedAppId]: res.lines }));
@@ -649,53 +686,104 @@ function App() {
     }
   };
 
-  const handleRollback = async (deployment) => {
-    const confirmed = window.confirm(`Reverter para a tag "${deployment.image_tag}"?`);
-    if (!confirmed) return;
-    setFeedback(null);
+  const handleSaveEnv = async (event) => {
+    event.preventDefault();
+    if (!selectedAppId || !envForm.key.trim()) return;
     if (demoMode) {
-      const dep = {
-        id: makeId('demo-dep'),
-        app_id: selectedAppId,
-        image_tag: deployment.image_tag,
-        action: 'rollback',
-        status: 'healthy',
-        healthcheck_http: 200,
-      };
-      setDeploymentsByApp((prev) => ({
-        ...prev,
-        [selectedAppId]: [dep, ...(prev[selectedAppId] || [])],
-      }));
-      setApps((prev) =>
-        prev.map((item) =>
-          item.id === selectedAppId
-            ? { ...item, active_tag: deployment.image_tag, status: 'healthy' }
-            : item
-        )
-      );
-      setLogsByApp((prev) => ({
-        ...prev,
-        [selectedAppId]: [
-          ...(prev[selectedAppId] || []),
-          `[demo] ROLLBACK concluído para tag "${deployment.image_tag}".`,
-        ],
-      }));
-      showOk(`Rollback concluído para "${deployment.image_tag}" (modo demo).`);
+      showOk('Variável salva em modo demo.');
+      setEnvForm({ key: '', value: '', kind: 'runtime' });
       return;
     }
     try {
-      await api.rollbackDeployment(deployment.id);
+      await api.updateAppEnv(
+        selectedAppId,
+        { [envForm.key.trim()]: envForm.value },
+        { [envForm.key.trim()]: envForm.kind }
+      );
+      setEnvForm({ key: '', value: '', kind: 'runtime' });
       await loadAll();
       await loadAppDetails(selectedAppId);
-      showOk(`Rollback concluído para "${deployment.image_tag}".`);
+      showOk('Variável salva (criptografada com Fernet).');
     } catch (err) {
       showError(err);
     }
   };
 
+  const handleDeleteEnv = (appId, key) => {
+    askConfirm({
+      title: 'Remover variável',
+      message: `Remover a variável "${key}" desta aplicação?`,
+      confirmLabel: 'Remover',
+      danger: true,
+      action: async () => {
+        try {
+          await api.deleteAppEnv(appId, key);
+          await loadAll();
+          await loadAppDetails(appId);
+          showOk(`Variável "${key}" removida.`);
+        } catch (err) {
+          showError(err);
+        }
+      },
+    });
+  };
+
+  const handleDetectAppEnvKeys = async (appItem) => {
+    if (!appItem?.repo_full_name?.includes('/')) return;
+    const [owner, repo] = appItem.repo_full_name.split('/', 2);
+    try {
+      const result = await api.githubAnalyzeRepo(owner, repo, appItem.branch || 'main');
+      setRepoAnalysis(result);
+      if ((result.suggested_env_keys || []).length > 0) {
+        showOk(`${result.suggested_env_keys.length} variável(is) encontrada(s) no .env.example.`);
+      } else {
+        showOk('Nenhuma variável encontrada em .env.example neste repositório.');
+      }
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleRotateWebhook = async (appId) => {
+    setGeneratedWebhookToken(null);
+    if (demoMode) {
+      showError(new Error('Suba o backend para gerar um token de webhook real.'));
+      return;
+    }
+    try {
+      const res = await api.rotateWebhookToken(appId);
+      setGeneratedWebhookToken(res.webhook_token);
+      showOk('Novo token de webhook gerado. Copie e salve no GitHub Actions.');
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const runRepoAnalysis = async (fullName, branchName) => {
+    if (!fullName || !fullName.includes('/')) return;
+    setRepoAnalysis(null);
+    if (demoMode) {
+      showError(new Error('Suba o backend e conecte o GitHub para analisar o repositório.'));
+      return;
+    }
+    const [owner, repo] = fullName.split('/', 2);
+    setAnalyzingRepo(true);
+    try {
+      const result = await api.githubAnalyzeRepo(owner, repo, branchName || 'main');
+      setRepoAnalysis(result);
+      setAppForm((prev) => ({
+        ...prev,
+        cookbook_id: result.suggested_cookbook || '',
+      }));
+    } catch (err) {
+      showError(err);
+    } finally {
+      setAnalyzingRepo(false);
+    }
+  };
+
   const handleCreateCookbook = async (event) => {
     event.preventDefault();
-    setFeedback(null);
     if (demoMode) {
       showError(new Error('Suba o backend para criar um cookbook real.'));
       return;
@@ -709,11 +797,7 @@ function App() {
         default_healthcheck_path: newCookbook.default_healthcheck_path.trim() || '/health',
         default_runtime_version: newCookbook.default_runtime_version.trim() || 'latest',
         files: [
-          {
-            output: 'Dockerfile',
-            purpose: 'Empacota a aplicação.',
-            content: newCookbook.dockerfile,
-          },
+          { output: 'Dockerfile', purpose: 'Empacota a aplicação.', content: newCookbook.dockerfile },
           {
             output: 'docker-compose.yml',
             purpose: 'Sobe a imagem do GHCR na VPS.',
@@ -749,12 +833,10 @@ function App() {
       stack: stackLabel,
     }));
     setTab('cookbooks');
-    setFeedback(null);
   };
 
   const handlePreviewCookbook = async (event) => {
     event.preventDefault();
-    setFeedback(null);
     if (demoMode) {
       const cb = cookbooks.find((item) => item.id === previewState.cookbook_id);
       setPreviewState((prev) => ({ ...prev, files: cb?.files || [] }));
@@ -774,7 +856,6 @@ function App() {
 
   const handleGithubConnect = async (event) => {
     event.preventDefault();
-    setFeedback(null);
     if (demoMode) {
       showError(new Error('Suba o backend para conectar um token real do GitHub.'));
       return;
@@ -790,20 +871,26 @@ function App() {
     }
   };
 
-  const handleGithubDisconnect = async () => {
-    setFeedback(null);
-    try {
-      const status = await api.githubDisconnect();
-      setGithubStatus(status);
-      setGithubRepos([]);
-      showOk('Token do GitHub removido da memória.');
-    } catch (err) {
-      showError(err);
-    }
+  const handleGithubDisconnect = () => {
+    askConfirm({
+      title: 'Desconectar GitHub',
+      message: 'Remover o token do GitHub salvo no banco local?',
+      confirmLabel: 'Desconectar',
+      danger: true,
+      action: async () => {
+        try {
+          const status = await api.githubDisconnect();
+          setGithubStatus(status);
+          setGithubRepos([]);
+          showOk('Token do GitHub removido.');
+        } catch (err) {
+          showError(err);
+        }
+      },
+    });
   };
 
   const handlePrepareRepo = async (appId) => {
-    setFeedback(null);
     setLastPrUrl(null);
     if (demoMode) {
       showError(new Error('Suba o backend e conecte o GitHub para abrir um PR real.'));
@@ -813,74 +900,6 @@ function App() {
       const res = await api.prepareRepo(appId);
       setLastPrUrl(res.pr_url);
       showOk(`PR #${res.pr_number} aberto na branch ${res.branch}.`);
-    } catch (err) {
-      showError(err);
-    }
-  };
-
-  const runRepoAnalysis = async (fullName, branchName) => {
-    if (!fullName || !fullName.includes('/')) return;
-    setFeedback(null);
-    setRepoAnalysis(null);
-    if (demoMode) {
-      showError(new Error('Suba o backend e conecte o GitHub para analisar o repositório.'));
-      return;
-    }
-    const [owner, repo] = fullName.split('/', 2);
-    setAnalyzingRepo(true);
-    try {
-      const result = await api.githubAnalyzeRepo(owner, repo, branchName || 'main');
-      setRepoAnalysis(result);
-      setAppForm((prev) => ({
-        ...prev,
-        cookbook_id: result.suggested_cookbook || '',
-      }));
-    } catch (err) {
-      showError(err);
-    } finally {
-      setAnalyzingRepo(false);
-    }
-  };
-
-  const handleAnalyzeRepo = async () => {
-    await runRepoAnalysis(appForm.repo_full_name, appForm.branch || 'main');
-  };
-
-  const handleSaveEnv = async (event) => {
-    event.preventDefault();
-    if (!selectedAppId || !envForm.key.trim()) return;
-    setFeedback(null);
-    if (demoMode) {
-      showOk('Variável salva em modo demo.');
-      setEnvForm({ key: '', value: '', kind: 'runtime' });
-      return;
-    }
-    try {
-      await api.updateAppEnv(
-        selectedAppId,
-        { [envForm.key.trim()]: envForm.value },
-        { [envForm.key.trim()]: envForm.kind }
-      );
-      setEnvForm({ key: '', value: '', kind: 'runtime' });
-      await loadAll();
-      await loadAppDetails(selectedAppId);
-      showOk('Variável salva.');
-    } catch (err) {
-      showError(err);
-    }
-  };
-
-  const handleRotateWebhook = async (appId) => {
-    setFeedback(null);
-    setGeneratedWebhookToken(null);
-    if (demoMode) {
-      showError(new Error('Suba o backend para gerar um token de webhook real.'));
-      return;
-    }
-    try {
-      const res = await api.rotateWebhookToken(appId);
-      setGeneratedWebhookToken(res.webhook_token);
-      showOk('Novo token de webhook gerado. Copie agora e salve no GitHub Actions.');
     } catch (err) {
       showError(err);
     }
@@ -896,72 +915,80 @@ function App() {
     githubOwnerFilter === 'all'
       ? githubRepos
       : githubRepos.filter((repo) => repo.full_name.startsWith(`${githubOwnerFilter}/`));
+  const onlineServersCount = servers.filter((srv) => srv.status === 'online').length;
 
   return (
     <div className="layout">
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      <ConfirmModal
+        modal={confirmModal}
+        onCancel={() => setConfirmModal(null)}
+        onConfirm={async () => {
+          const action = confirmModal?.action;
+          setConfirmModal(null);
+          if (action) await action();
+        }}
+      />
+
       <aside className="sidebar">
         <div className="brand">
-          <h1>Trilho</h1>
-          <p>CI/CD com cookbooks para VPS</p>
+          <IconBrand />
+          <div>
+            <h1>Trilho</h1>
+            <p>CI/CD com cookbooks</p>
+          </div>
         </div>
 
         <nav className="nav" aria-label="Navegação principal">
-          {TABS.map((item) => (
+          {TABS.map(({ id, label, Icon }) => (
             <button
-              key={item.id}
+              key={id}
               type="button"
-              className={tab === item.id ? 'active' : ''}
-              onClick={() => {
-                setTab(item.id);
-                setFeedback(null);
-              }}
+              className={tab === id ? 'active' : ''}
+              onClick={() => setTab(id)}
             >
-              {item.label}
+              <Icon />
+              <span>{label}</span>
             </button>
           ))}
         </nav>
 
         <div className="api-status">
-          {demoMode ? (
-            <>
-              Modo demo (dados locais)
-              <div className="hint">API offline em {api.baseUrl}</div>
-            </>
-          ) : (
-            <>
-              API: {apiOnline === null ? 'verificando...' : apiOnline ? 'online' : 'offline'}
-              <div className="hint">{api.baseUrl}</div>
-            </>
-          )}
+          <div className="api-status-row">
+            <span
+              className={`dot ${demoMode ? '' : apiOnline ? 'dot-ok' : apiOnline === false ? 'dot-err' : ''}`}
+            />
+            <span>
+              {demoMode
+                ? 'Modo demo (local)'
+                : apiOnline === null
+                  ? 'Verificando API...'
+                  : apiOnline
+                    ? 'API online'
+                    : 'API offline'}
+            </span>
+          </div>
+          <div className="api-url">{api.baseUrl}</div>
         </div>
       </aside>
 
       <main className="content">
         {demoMode && (
           <div className="alert alert-demo" role="status">
-            API local não encontrada — exibindo dados de demonstração no navegador. Suba o
-            backend em <code>{api.baseUrl}</code> e recarregue a página para usar a API real.
-          </div>
-        )}
-
-        {feedback && (
-          <div
-            className={`alert ${feedback.type === 'error' ? 'alert-error' : 'alert-ok'}`}
-            role="status"
-          >
-            {feedback.text}
+            API local não encontrada — exibindo dados de demonstração. Suba o backend em{' '}
+            <code>{api.baseUrl}</code> e recarregue para usar os recursos reais.
           </div>
         )}
 
         {tab === 'about' && <OverviewPage onNavigate={setTab} />}
 
         {tab === 'servers' && (
-          <>
+          <section className="page-section">
             <div className="page-header">
               <h2>Servidores (VPS)</h2>
             </div>
 
-            <form className="card" onSubmit={handleCreateServer}>
+            <form className="card" onSubmit={handleCreateServer} autoComplete="off">
               <h3>Cadastrar VPS</h3>
               <div className="grid-2">
                 <div className="field">
@@ -1014,7 +1041,9 @@ function App() {
                   value={serverForm.ssh_key}
                   onChange={(e) => setServerForm({ ...serverForm, ssh_key: e.target.value })}
                 />
-                <span className="hint">A chave nunca é devolvida pela API após o envio.</span>
+                <span className="hint">
+                  Armazenada criptografada (Fernet) e nunca devolvida pela API.
+                </span>
               </div>
               <button className="btn btn-primary" type="submit">
                 Salvar servidor
@@ -1024,56 +1053,69 @@ function App() {
             <div className="card">
               <h3>Servidores cadastrados</h3>
               {servers.length === 0 ? (
-                <p className="hint">Nenhum servidor cadastrado ainda.</p>
+                <div className="empty-state">
+                  Nenhum servidor cadastrado ainda. Cadastre sua VPS acima para começar.
+                </div>
               ) : (
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Nome</th>
-                      <th>Host</th>
-                      <th>Usuário</th>
-                      <th>Status</th>
-                      <th>Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {servers.map((srv) => (
-                      <tr key={srv.id}>
-                        <td>{srv.name}</td>
-                        <td>
-                          {srv.host}:{srv.port}
-                        </td>
-                        <td>{srv.ssh_user}</td>
-                        <td>
-                          <StatusBadge status={srv.status} />
-                        </td>
-                        <td className="row-actions">
-                          <button
-                            className="btn"
-                            type="button"
-                            onClick={() => handleTestServer(srv.id)}
-                          >
-                            Testar conexão
-                          </button>
-                          <button
-                            className="btn"
-                            type="button"
-                            onClick={() => handleDeleteServer(srv)}
-                          >
-                            Remover
-                          </button>
-                        </td>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Nome</th>
+                        <th>Host</th>
+                        <th>Usuário</th>
+                        <th>Status</th>
+                        <th>Ações</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {servers.map((srv) => (
+                        <tr key={srv.id}>
+                          <td>
+                            <strong>{srv.name}</strong>
+                          </td>
+                          <td>
+                            <code>
+                              {srv.host}:{srv.port}
+                            </code>
+                          </td>
+                          <td>{srv.ssh_user}</td>
+                          <td>
+                            <StatusBadge status={srv.status} />
+                          </td>
+                          <td>
+                            <div className="row-actions">
+                              <button
+                                className="btn"
+                                type="button"
+                                disabled={testingServerId === srv.id}
+                                onClick={() => handleTestServer(srv.id)}
+                              >
+                                {testingServerId === srv.id && <span className="spinner" />}
+                                {testingServerId === srv.id ? 'Testando...' : 'Testar conexão'}
+                              </button>
+                              <button
+                                className="btn btn-danger-ghost"
+                                type="button"
+                                onClick={() => handleDeleteServer(srv)}
+                              >
+                                <IconTrash />
+                                Remover
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
-          </>
+          </section>
         )}
 
         {tab === 'cookbooks' && (
-          <>
+          <section className="page-section">
             <div className="page-header">
               <h2>Cookbooks</h2>
             </div>
@@ -1154,8 +1196,8 @@ function App() {
                   onChange={(e) => setNewCookbook({ ...newCookbook, workflow: e.target.value })}
                 />
                 <span className="hint">
-                  Salvo em <code>backend/cookbooks/&lt;id&gt;/</code> e listado na hora no
-                  dropdown de aplicações.
+                  Salvo em <code>backend/cookbooks/&lt;id&gt;/</code> e listado imediatamente nas
+                  aplicações.
                 </span>
               </div>
               <button className="btn btn-primary" type="submit">
@@ -1232,13 +1274,36 @@ function App() {
                 ))}
               </div>
             )}
-          </>
+          </section>
         )}
 
         {tab === 'apps' && (
-          <>
+          <section className="page-section">
             <div className="page-header">
               <h2>Aplicações</h2>
+            </div>
+
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <div className="kpi-label">Aplicações</div>
+                <div className="kpi-value">{apps.length}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Servidores online</div>
+                <div className="kpi-value">
+                  {onlineServersCount}/{servers.length}
+                </div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Cookbooks</div>
+                <div className="kpi-value">{cookbooks.length}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">GitHub</div>
+                <div className="kpi-value" style={{ fontSize: '1.05rem', marginTop: '0.4rem' }}>
+                  {githubStatus.connected ? `@${githubStatus.login}` : 'Desconectado'}
+                </div>
+              </div>
             </div>
 
             <form className="card" onSubmit={handleCreateApp}>
@@ -1339,10 +1404,10 @@ function App() {
               )}
 
               {!analyzingRepo && repoAnalysis && (
-                <div className="card" style={{ marginTop: '0.5rem', marginBottom: '0.9rem' }}>
+                <div className="card card-subtle" style={{ marginTop: '0.5rem' }}>
                   <strong>Análise (sem IA):</strong> {repoAnalysis.detected_stack}
                   {repoAnalysis.suggested_cookbook ? (
-                    <div className="hint">
+                    <div className="hint" style={{ marginTop: '0.25rem' }}>
                       Cookbook sugerido: <code>{repoAnalysis.suggested_cookbook}</code>
                     </div>
                   ) : (
@@ -1360,7 +1425,7 @@ function App() {
                     </div>
                   )}
                   {repoAnalysis.warnings.length > 0 && (
-                    <ul className="plain-list" style={{ marginTop: '0.4rem' }}>
+                    <ul className="plain-list" style={{ marginTop: '0.45rem' }}>
                       {repoAnalysis.warnings.map((w) => (
                         <li key={w} className="hint">
                           {w}
@@ -1371,7 +1436,7 @@ function App() {
                 </div>
               )}
 
-              <h3 style={{ marginTop: '0.75rem' }}>2. Configurar aplicação</h3>
+              <h3 style={{ marginTop: '0.8rem' }}>2. Configurar aplicação</h3>
               <div className="grid-2">
                 <div className="field">
                   <label htmlFor="app-name">Nome (slug)</label>
@@ -1435,9 +1500,7 @@ function App() {
                 <button
                   className="btn btn-primary"
                   type="submit"
-                  disabled={
-                    servers.length === 0 || !appForm.server_id || !appForm.cookbook_id
-                  }
+                  disabled={servers.length === 0 || !appForm.server_id || !appForm.cookbook_id}
                 >
                   Salvar aplicação
                 </button>
@@ -1449,7 +1512,7 @@ function App() {
                     !githubStatus.connected ||
                     !appForm.repo_full_name.includes('/')
                   }
-                  onClick={handleAnalyzeRepo}
+                  onClick={() => runRepoAnalysis(appForm.repo_full_name, appForm.branch || 'main')}
                 >
                   {analyzingRepo ? 'Analisando...' : 'Reanalisar repositório'}
                 </button>
@@ -1459,51 +1522,62 @@ function App() {
             <div className="card">
               <h3>Aplicações cadastradas</h3>
               {apps.length === 0 ? (
-                <p className="hint">Nenhuma aplicação cadastrada ainda.</p>
+                <div className="empty-state">
+                  Nenhuma aplicação cadastrada ainda. Selecione um repositório acima para começar.
+                </div>
               ) : (
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Nome</th>
-                      <th>Repositório</th>
-                      <th>Cookbook</th>
-                      <th>Tag ativa</th>
-                      <th>Status</th>
-                      <th>Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {apps.map((item) => (
-                      <tr key={item.id}>
-                        <td>{item.name}</td>
-                        <td>
-                          {item.repo_full_name}@{item.branch}
-                        </td>
-                        <td>{item.cookbook_id}</td>
-                        <td>{item.active_tag || '—'}</td>
-                        <td>
-                          <StatusBadge status={item.status} />
-                        </td>
-                        <td className="row-actions">
-                          <button
-                            className="btn"
-                            type="button"
-                            onClick={() => setSelectedAppId(item.id)}
-                          >
-                            Ver deploys e logs
-                          </button>
-                          <button
-                            className="btn"
-                            type="button"
-                            onClick={() => handleDeleteApp(item)}
-                          >
-                            Remover
-                          </button>
-                        </td>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Nome</th>
+                        <th>Repositório</th>
+                        <th>Cookbook</th>
+                        <th>Tag ativa</th>
+                        <th>Status</th>
+                        <th>Ações</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {apps.map((item) => (
+                        <tr key={item.id}>
+                          <td>
+                            <strong>{item.name}</strong>
+                          </td>
+                          <td>
+                            <code>
+                              {item.repo_full_name}@{item.branch}
+                            </code>
+                          </td>
+                          <td>{item.cookbook_id}</td>
+                          <td>{item.active_tag ? <code>{item.active_tag}</code> : '—'}</td>
+                          <td>
+                            <StatusBadge status={item.status} />
+                          </td>
+                          <td>
+                            <div className="row-actions">
+                              <button
+                                className="btn"
+                                type="button"
+                                onClick={() => setSelectedAppId(item.id)}
+                              >
+                                Ver deploys e logs
+                              </button>
+                              <button
+                                className="btn btn-danger-ghost"
+                                type="button"
+                                onClick={() => handleDeleteApp(item)}
+                              >
+                                <IconTrash />
+                                Remover
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
 
@@ -1516,13 +1590,14 @@ function App() {
                     value={deployTag}
                     onChange={(e) => setDeployTag(e.target.value)}
                     style={{
-                      padding: '0.45rem 0.6rem',
-                      border: '1px solid var(--border)',
-                      borderRadius: '6px',
+                      padding: '0.48rem 0.68rem',
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: '7px',
                       minWidth: '280px',
                     }}
                   />
                   <button className="btn btn-primary" type="submit" disabled={deploying}>
+                    {deploying && <span className="spinner" />}
                     {deploying ? 'Buildando na VPS...' : 'Disparar deploy'}
                   </button>
                   <button
@@ -1541,18 +1616,31 @@ function App() {
                     Gerar token de webhook
                   </button>
                 </form>
-                {generatedWebhookToken && (
-                  <p className="hint" style={{ marginTop: '0.5rem' }}>
-                    <code>TRILHO_WEBHOOK_TOKEN</code>: <code>{generatedWebhookToken}</code>
-                    <br />
-                    <code>TRILHO_WEBHOOK_URL</code>:{' '}
-                    <code>
-                      {api.baseUrl}/api/v1/webhooks/deploy/{selectedApp.id}
-                    </code>
+
+                {lastPrUrl && (
+                  <p className="hint" style={{ marginTop: '0.55rem' }}>
+                    PR aberto:{' '}
+                    <a href={lastPrUrl} target="_blank" rel="noreferrer">
+                      {lastPrUrl}
+                    </a>
                   </p>
                 )}
 
-                <div className="row-actions" style={{ margin: '1rem 0 0.4rem', alignItems: 'center' }}>
+                {generatedWebhookToken && (
+                  <div className="card card-subtle" style={{ marginTop: '0.65rem' }}>
+                    <div className="hint">
+                      <code>TRILHO_WEBHOOK_TOKEN</code>: <code>{generatedWebhookToken}</code>
+                    </div>
+                    <div className="hint" style={{ marginTop: '0.2rem' }}>
+                      <code>TRILHO_WEBHOOK_URL</code>:{' '}
+                      <code>
+                        {api.baseUrl}/api/v1/webhooks/deploy/{selectedApp.id}
+                      </code>
+                    </div>
+                  </div>
+                )}
+
+                <div className="row-actions" style={{ margin: '1.15rem 0 0.5rem' }}>
                   <h4 style={{ margin: 0 }}>Variáveis de ambiente</h4>
                   <button
                     className="btn"
@@ -1563,14 +1651,15 @@ function App() {
                     Ler .env.example
                   </button>
                 </div>
+
                 {repoAnalysis?.repo_full_name === selectedApp.repo_full_name &&
                   (repoAnalysis.suggested_env_keys || []).length > 0 && (
-                    <div className="row-actions" style={{ marginBottom: '0.5rem' }}>
+                    <div className="row-actions" style={{ marginBottom: '0.55rem' }}>
                       <span className="hint">Sugeridas do repositório:</span>
                       {repoAnalysis.suggested_env_keys.map((key) => (
                         <button
                           key={key}
-                          className="btn"
+                          className="btn btn-chip"
                           type="button"
                           onClick={() => setEnvForm((prev) => ({ ...prev, key }))}
                         >
@@ -1579,6 +1668,7 @@ function App() {
                       ))}
                     </div>
                   )}
+
                 <form className="row-actions" onSubmit={handleSaveEnv} autoComplete="off">
                   <input
                     required
@@ -1588,9 +1678,9 @@ function App() {
                     value={envForm.key}
                     onChange={(e) => setEnvForm({ ...envForm, key: e.target.value })}
                     style={{
-                      padding: '0.45rem 0.6rem',
-                      border: '1px solid var(--border)',
-                      borderRadius: '6px',
+                      padding: '0.48rem 0.68rem',
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: '7px',
                     }}
                   />
                   <input
@@ -1602,18 +1692,18 @@ function App() {
                     value={envForm.value}
                     onChange={(e) => setEnvForm({ ...envForm, value: e.target.value })}
                     style={{
-                      padding: '0.45rem 0.6rem',
-                      border: '1px solid var(--border)',
-                      borderRadius: '6px',
+                      padding: '0.48rem 0.68rem',
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: '7px',
                     }}
                   />
                   <select
                     value={envForm.kind}
                     onChange={(e) => setEnvForm({ ...envForm, kind: e.target.value })}
                     style={{
-                      padding: '0.45rem 0.6rem',
-                      border: '1px solid var(--border)',
-                      borderRadius: '6px',
+                      padding: '0.48rem 0.68rem',
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: '7px',
                       background: 'var(--surface)',
                     }}
                   >
@@ -1624,13 +1714,14 @@ function App() {
                     Salvar variável
                   </button>
                 </form>
+
                 {(selectedApp.env_items || []).length > 0 && (
-                  <div className="row-actions" style={{ marginTop: '0.5rem' }}>
+                  <div className="row-actions" style={{ marginTop: '0.6rem' }}>
                     <span className="hint">Chaves salvas (criptografadas):</span>
                     {selectedApp.env_items.map((item) => (
                       <button
                         key={item.key}
-                        className="btn"
+                        className="btn btn-chip"
                         type="button"
                         title="Clique para remover esta variável"
                         onClick={() => handleDeleteEnv(selectedApp.id, item.key)}
@@ -1640,54 +1731,50 @@ function App() {
                     ))}
                   </div>
                 )}
-                {lastPrUrl && (
-                  <p className="hint" style={{ marginTop: '0.5rem' }}>
-                    PR aberto:{' '}
-                    <a href={lastPrUrl} target="_blank" rel="noreferrer">
-                      {lastPrUrl}
-                    </a>
-                  </p>
-                )}
 
-                <h4 style={{ margin: '1rem 0 0.4rem' }}>Histórico</h4>
+                <h4 style={{ margin: '1.15rem 0 0.45rem' }}>Histórico</h4>
                 {deployments.length === 0 ? (
-                  <p className="hint">Nenhum deploy realizado ainda.</p>
+                  <div className="empty-state">Nenhum deploy realizado ainda.</div>
                 ) : (
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Tag</th>
-                        <th>Ação</th>
-                        <th>Status</th>
-                        <th>Health</th>
-                        <th>Rollback</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {deployments.map((dep) => (
-                        <tr key={dep.id}>
-                          <td>{dep.image_tag}</td>
-                          <td>{dep.action}</td>
-                          <td>
-                            <StatusBadge status={dep.status} />
-                          </td>
-                          <td>HTTP {dep.healthcheck_http}</td>
-                          <td>
-                            <button
-                              className="btn"
-                              type="button"
-                              onClick={() => handleRollback(dep)}
-                            >
-                              Reverter
-                            </button>
-                          </td>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Tag</th>
+                          <th>Ação</th>
+                          <th>Status</th>
+                          <th>Health</th>
+                          <th>Rollback</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {deployments.map((dep) => (
+                          <tr key={dep.id}>
+                            <td>
+                              <code>{dep.image_tag}</code>
+                            </td>
+                            <td>{dep.action}</td>
+                            <td>
+                              <StatusBadge status={dep.status} />
+                            </td>
+                            <td>{dep.healthcheck_http ? `HTTP ${dep.healthcheck_http}` : '—'}</td>
+                            <td>
+                              <button
+                                className="btn"
+                                type="button"
+                                onClick={() => handleRollback(dep)}
+                              >
+                                Reverter
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
 
-                <div className="row-actions" style={{ margin: '1rem 0 0.4rem', alignItems: 'center' }}>
+                <div className="row-actions" style={{ margin: '1.15rem 0 0.45rem' }}>
                   <h4 style={{ margin: 0 }}>Logs</h4>
                   <button
                     className="btn"
@@ -1701,11 +1788,11 @@ function App() {
                 <div className="code-block">{logs.join('\n') || 'Sem logs disponíveis.'}</div>
               </div>
             )}
-          </>
+          </section>
         )}
 
         {tab === 'github' && (
-          <>
+          <section className="page-section">
             <div className="page-header">
               <h2>Integração com GitHub</h2>
             </div>
@@ -1718,10 +1805,14 @@ function App() {
               {githubStatus.connected ? (
                 <>
                   <p className="hint">
-                    Conectado como <strong>@{githubStatus.login}</strong> (token mantido apenas em
-                    memória até adicionarmos SQLite + criptografia Fernet).
+                    Conectado como <strong>@{githubStatus.login}</strong> (token salvo criptografado
+                    com Fernet no SQLite local).
                   </p>
-                  <button className="btn" type="button" onClick={handleGithubDisconnect}>
+                  <button
+                    className="btn btn-danger-ghost"
+                    type="button"
+                    onClick={handleGithubDisconnect}
+                  >
                     Desconectar token
                   </button>
                 </>
@@ -1739,9 +1830,9 @@ function App() {
                     />
                     <span className="hint">
                       Permissões mínimas: <code>Metadata: Read</code>,{' '}
-                      <code>Contents: Read and write</code> e{' '}
-                      <code>Pull requests: Read and write</code>. O token nunca é devolvido pela
-                      API.
+                      <code>Contents: Read and write</code>,{' '}
+                      <code>Pull requests: Read and write</code> e{' '}
+                      <code>Secrets: Read and write</code>.
                     </span>
                   </div>
                   <button className="btn btn-primary" type="submit">
@@ -1762,9 +1853,9 @@ function App() {
                     value={githubOwnerFilter}
                     onChange={(e) => setGithubOwnerFilter(e.target.value)}
                     style={{
-                      padding: '0.35rem 0.6rem',
-                      border: '1px solid var(--border)',
-                      borderRadius: '6px',
+                      padding: '0.4rem 0.65rem',
+                      border: '1px solid var(--border-strong)',
+                      borderRadius: '7px',
                       background: 'var(--surface)',
                     }}
                   >
@@ -1776,27 +1867,31 @@ function App() {
                     ))}
                   </select>
                 </div>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Repositório</th>
-                      <th>Branch padrão</th>
-                      <th>Visibilidade</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredGithubRepos.map((repo) => (
-                      <tr key={repo.full_name}>
-                        <td>{repo.full_name}</td>
-                        <td>{repo.default_branch}</td>
-                        <td>{repo.private ? 'privado' : 'público'}</td>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Repositório</th>
+                        <th>Branch padrão</th>
+                        <th>Visibilidade</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {filteredGithubRepos.map((repo) => (
+                        <tr key={repo.full_name}>
+                          <td>
+                            <code>{repo.full_name}</code>
+                          </td>
+                          <td>{repo.default_branch}</td>
+                          <td>{repo.private ? 'privado' : 'público'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
-          </>
+          </section>
         )}
       </main>
     </div>
