@@ -59,6 +59,18 @@ def test_server_app_deploy_and_rollback_flow(monkeypatch):
         "app.api.v1.endpoints.servers.test_ssh_connection",
         lambda **kwargs: (True, "SSH conectado com sucesso."),
     )
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.apps.deploy_build_on_vps",
+        lambda **kwargs: {
+            "ok": True,
+            "tag": kwargs.get("image_tag") or "auto-sha",
+            "logs": ["build ok", "container started"],
+        },
+    )
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.apps.rollback_on_vps",
+        lambda **kwargs: {"ok": True, "logs": ["rollback ok"]},
+    )
     server_res = client.post(
         "/api/v1/servers",
         json={

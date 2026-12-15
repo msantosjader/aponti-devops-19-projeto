@@ -10,6 +10,7 @@ from app.api.v1.schemas import (
     WebhookTokenResponse,
 )
 from app.services.cookbooks import get_cookbook
+from app.services.ssh import deploy_build_on_vps, fetch_container_logs, rollback_on_vps
 from app.services.store import store
 
 router = APIRouter(tags=["Aplicações"])
@@ -69,10 +70,36 @@ async def rotate_webhook_token(app_id: str):
 
 @router.post("/apps/{app_id}/deploy", response_model=DeploymentResponse, status_code=201)
 async def trigger_deploy(app_id: str, request: DeployRequest):
-    """Dispara um deploy de imagem do GHCR (execução simulada no MVP inicial)."""
-    deployment = store.create_deployment(app_id=app_id, image_tag=request.image_tag)
-    if deployment is None:
+    """Faz clone/pull do repositório na VPS via SSH, builda a imagem e sobe o container."""
+    app = store.get_app(app_id)
+    if app is None:
         raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    server = store.get_server_with_key(app["server_id"])
+    if server is None:
+        raise HTTPException(status_code=404, detail="Servidor destino não encontrado.")
+
+    env_vars = store.get_runtime_env_vars(app_id)
+    result = deploy_build_on_vps(
+        host=server["host"],
+        port=server["port"],
+        ssh_user=server["ssh_user"],
+        ssh_key=server["ssh_key"],
+        app_name=app["name"],
+        repo_full_name=app["repo_full_name"],
+        branch=app["branch"],
+        app_port=app["port"],
+        env_vars=env_vars,
+        image_tag=request.image_tag.strip() if request.image_tag else None,
+    )
+    ok = bool(result["ok"])
+    deployment = store.create_deployment(
+        app_id=app_id,
+        image_tag=str(result["tag"]),
+        action="deploy",
+        status="healthy" if ok else "failed",
+        healthcheck_http=200 if ok else 0,
+        log_lines=list(result["logs"]),
+    )
     return deployment
 
 
@@ -89,20 +116,57 @@ async def list_deployments(app_id: str):
     status_code=201,
 )
 async def rollback_deployment(deployment_id: str):
-    """Reativa a tag de um deploy anterior."""
+    """Reativa via SSH a tag de um deploy anterior já buildada na VPS."""
     target = store.get_deployment(deployment_id)
     if target is None:
         raise HTTPException(status_code=404, detail="Deploy não encontrado.")
-    result = store.create_deployment(
+    app = store.get_app(target["app_id"])
+    if app is None:
+        raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    server = store.get_server_with_key(app["server_id"])
+    if server is None:
+        raise HTTPException(status_code=404, detail="Servidor destino não encontrado.")
+
+    result = rollback_on_vps(
+        host=server["host"],
+        port=server["port"],
+        ssh_user=server["ssh_user"],
+        ssh_key=server["ssh_key"],
+        app_name=app["name"],
+        app_port=app["port"],
+        image_tag=target["image_tag"],
+    )
+    ok = bool(result["ok"])
+    return store.create_deployment(
         app_id=target["app_id"],
         image_tag=target["image_tag"],
         action="rollback",
+        status="healthy" if ok else "failed",
+        healthcheck_http=200 if ok else 0,
+        log_lines=list(result["logs"]),
     )
-    return result
 
 
 @router.get("/apps/{app_id}/logs", response_model=AppLogsResponse)
-async def get_app_logs(app_id: str, tail: int = Query(default=100, ge=1, le=1000)):
-    if store.get_app(app_id) is None:
+async def get_app_logs(
+    app_id: str,
+    tail: int = Query(default=100, ge=1, le=1000),
+    source: str = Query(default="db", pattern="^(db|container)$"),
+):
+    app = store.get_app(app_id)
+    if app is None:
         raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    if source == "container":
+        server = store.get_server_with_key(app["server_id"])
+        if server is None:
+            raise HTTPException(status_code=404, detail="Servidor destino não encontrado.")
+        _, lines = fetch_container_logs(
+            host=server["host"],
+            port=server["port"],
+            ssh_user=server["ssh_user"],
+            ssh_key=server["ssh_key"],
+            app_name=app["name"],
+            tail=tail,
+        )
+        return AppLogsResponse(app_id=app_id, lines=lines)
     return AppLogsResponse(app_id=app_id, lines=store.get_logs(app_id, tail=tail))

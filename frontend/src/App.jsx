@@ -294,6 +294,7 @@ function App() {
   });
 
   const [deployTag, setDeployTag] = useState('');
+  const [deploying, setDeploying] = useState(false);
   const [previewState, setPreviewState] = useState({
     cookbook_id: 'fastapi-python',
     app_name: 'minha-api',
@@ -518,14 +519,15 @@ function App() {
 
   const handleDeploy = async (event) => {
     event.preventDefault();
-    if (!selectedAppId || !deployTag.trim()) return;
+    if (!selectedAppId) return;
     setFeedback(null);
-    const tag = deployTag.trim();
+    const tag = deployTag.trim() || null;
     if (demoMode) {
+      const demoTag = tag || 'demo-sha';
       const dep = {
         id: makeId('demo-dep'),
         app_id: selectedAppId,
-        image_tag: tag,
+        image_tag: demoTag,
         action: 'deploy',
         status: 'healthy',
         healthcheck_http: 200,
@@ -536,14 +538,14 @@ function App() {
       }));
       setApps((prev) =>
         prev.map((item) =>
-          item.id === selectedAppId ? { ...item, active_tag: tag, status: 'healthy' } : item
+          item.id === selectedAppId ? { ...item, active_tag: demoTag, status: 'healthy' } : item
         )
       );
       setLogsByApp((prev) => ({
         ...prev,
         [selectedAppId]: [
           ...(prev[selectedAppId] || []),
-          `[demo] DEPLOY iniciado para tag "${tag}".`,
+          `[demo] DEPLOY iniciado para tag "${demoTag}".`,
           '[demo] Health check -> HTTP 200.',
         ],
       }));
@@ -551,12 +553,31 @@ function App() {
       showOk('Deploy registrado em modo demo.');
       return;
     }
+    setDeploying(true);
     try {
-      await api.triggerDeploy(selectedAppId, tag);
+      const dep = await api.triggerDeploy(selectedAppId, tag);
       setDeployTag('');
       await loadAll();
       await loadAppDetails(selectedAppId);
-      showOk('Deploy registrado.');
+      if (dep.status === 'healthy') {
+        showOk(`Deploy concluído (tag "${dep.image_tag}").`);
+      } else {
+        setFeedback({ type: 'error', text: 'Deploy falhou — veja os logs abaixo.' });
+      }
+    } catch (err) {
+      showError(err);
+    } finally {
+      setDeploying(false);
+    }
+  };
+
+  const handleLoadContainerLogs = async () => {
+    if (!selectedAppId || demoMode) return;
+    setFeedback(null);
+    try {
+      const res = await api.getLogs(selectedAppId, 'container');
+      setLogsByApp((prev) => ({ ...prev, [selectedAppId]: res.lines }));
+      showOk('Logs ao vivo carregados do container.');
     } catch (err) {
       showError(err);
     }
@@ -1411,19 +1432,18 @@ function App() {
                 <h3>{selectedApp.name} — deploys e logs</h3>
                 <form className="row-actions" onSubmit={handleDeploy}>
                   <input
-                    required
-                    placeholder="Tag da imagem (ex.: sha-a1b2c3d)"
+                    placeholder="Tag (opcional — vazio usa o commit atual)"
                     value={deployTag}
                     onChange={(e) => setDeployTag(e.target.value)}
                     style={{
                       padding: '0.45rem 0.6rem',
                       border: '1px solid var(--border)',
                       borderRadius: '6px',
-                      minWidth: '240px',
+                      minWidth: '280px',
                     }}
                   />
-                  <button className="btn btn-primary" type="submit">
-                    Disparar deploy
+                  <button className="btn btn-primary" type="submit" disabled={deploying}>
+                    {deploying ? 'Buildando na VPS...' : 'Disparar deploy'}
                   </button>
                   <button
                     className="btn"
@@ -1453,9 +1473,11 @@ function App() {
                 )}
 
                 <h4 style={{ margin: '1rem 0 0.4rem' }}>Variáveis de ambiente</h4>
-                <form className="row-actions" onSubmit={handleSaveEnv}>
+                <form className="row-actions" onSubmit={handleSaveEnv} autoComplete="off">
                   <input
                     required
+                    autoComplete="off"
+                    name="trilho_env_key"
                     placeholder="CHAVE (ex.: DATABASE_URL)"
                     value={envForm.key}
                     onChange={(e) => setEnvForm({ ...envForm, key: e.target.value })}
@@ -1468,6 +1490,8 @@ function App() {
                   <input
                     type="password"
                     required
+                    autoComplete="new-password"
+                    name="trilho_env_value"
                     placeholder="Valor"
                     value={envForm.value}
                     onChange={(e) => setEnvForm({ ...envForm, value: e.target.value })}
@@ -1551,7 +1575,17 @@ function App() {
                   </table>
                 )}
 
-                <h4 style={{ margin: '1rem 0 0.4rem' }}>Logs</h4>
+                <div className="row-actions" style={{ margin: '1rem 0 0.4rem', alignItems: 'center' }}>
+                  <h4 style={{ margin: 0 }}>Logs</h4>
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={demoMode}
+                    onClick={handleLoadContainerLogs}
+                  >
+                    Logs ao vivo (Docker)
+                  </button>
+                </div>
                 <div className="code-block">{logs.join('\n') || 'Sem logs disponíveis.'}</div>
               </div>
             )}

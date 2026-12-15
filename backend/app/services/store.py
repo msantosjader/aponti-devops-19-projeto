@@ -342,6 +342,15 @@ class SQLiteStore:
             )
             return self._app_row(conn, row)
 
+    def get_runtime_env_vars(self, app_id: str) -> dict[str, str]:
+        """Uso interno apenas: retorna chave/valor runtime para gravar .env na VPS."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT key, value FROM app_env_vars WHERE app_id = ? AND kind = 'runtime'",
+                (app_id,),
+            ).fetchall()
+        return {row["key"]: row["value"] for row in rows}
+
     # --- Deploys ---
     def create_deployment(
         self,
@@ -349,6 +358,9 @@ class SQLiteStore:
         app_id: str,
         image_tag: str,
         action: str = "deploy",
+        status: str = "healthy",
+        healthcheck_http: int = 200,
+        log_lines: list[str] | None = None,
     ) -> dict[str, Any] | None:
         now = _now_iso()
         deploy_id = str(uuid4())
@@ -361,22 +373,30 @@ class SQLiteStore:
                 INSERT INTO deployments (
                     id, app_id, image_tag, action, status, healthcheck_http, created_at
                 )
-                VALUES (?, ?, ?, ?, 'healthy', 200, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (deploy_id, app_id, image_tag, action, now),
+                (deploy_id, app_id, image_tag, action, status, healthcheck_http, now),
             )
-            conn.execute(
-                "UPDATE apps SET active_tag = ?, status = 'healthy' WHERE id = ?",
-                (image_tag, app_id),
+            if status == "healthy":
+                conn.execute(
+                    "UPDATE apps SET active_tag = ?, status = 'healthy' WHERE id = ?",
+                    (image_tag, app_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE apps SET status = ? WHERE id = ?",
+                    (status, app_id),
+                )
+            entries = (
+                log_lines
+                if log_lines is not None
+                else [
+                    f"[{now}] {action.upper()} registrado para tag '{image_tag}' ({status}).",
+                ]
             )
-            entries = [
-                f"[{now}] {action.upper()} iniciado para tag '{image_tag}'.",
-                f"[{now}] Pull simulado de ghcr.io/{app_row['repo_full_name']}:{image_tag}.",
-                f"[{now}] Health check {app_row['healthcheck_path']} -> HTTP 200.",
-            ]
             conn.executemany(
                 "INSERT INTO logs (app_id, line, created_at) VALUES (?, ?, ?)",
-                [(app_id, line, now) for line in entries],
+                [(app_id, f"[{now}] {line}", now) for line in entries],
             )
             row = conn.execute("SELECT * FROM deployments WHERE id = ?", (deploy_id,)).fetchone()
         return dict(row)

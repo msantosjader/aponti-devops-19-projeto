@@ -60,7 +60,8 @@ export const api = {
   listDeployments: (appId) => request(`/api/v1/apps/${appId}/deployments`),
   rollbackDeployment: (deploymentId) =>
     request(`/api/v1/deployments/${deploymentId}/rollback`, { method: 'POST' }),
-  getLogs: (appId) => request(`/api/v1/apps/${appId}/logs`),
+  getLogs: (appId, source = 'db') =>
+    request(`/api/v1/apps/${appId}/logs?source=${encodeURIComponent(source)}`),
   prepareRepo: (appId) => request(`/api/v1/apps/${appId}/prepare-repo`, { method: 'POST' }),
 
   githubStatus: () => request('/api/v1/github/status'),

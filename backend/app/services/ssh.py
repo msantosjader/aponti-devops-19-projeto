@@ -1,22 +1,31 @@
+import base64
 import os
+import re
+import shlex
 import shutil
 import subprocess  # nosec B404
 import tempfile
 from pathlib import Path
 
+_SAFE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,48}$")
+_SAFE_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_SAFE_TAG_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
+_SAFE_BRANCH_RE = re.compile(r"^[A-Za-z0-9_./-]{1,100}$")
+_SAFE_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 
-def test_ssh_connection(
+
+def _run_ssh(
     *,
     host: str,
     port: int,
     ssh_user: str,
     ssh_key: str,
-    timeout: int = 10,
-) -> tuple[bool, str]:
-    """Executa um teste SSH real e verifica se o Docker está disponível na VPS."""
+    remote_cmd: str,
+    timeout: int = 120,
+) -> tuple[int, str, str]:
     ssh_bin = shutil.which("ssh")
     if ssh_bin is None:
-        return False, "Binário 'ssh' não encontrado no servidor do Trilho."
+        return 127, "", "Binário 'ssh' não encontrado no servidor do Trilho."
 
     key_content = ssh_key.strip() + "\n"
     fd, key_path_str = tempfile.mkstemp(prefix="trilho_ssh_", suffix=".key")
@@ -35,37 +44,212 @@ def test_ssh_connection(
             "-o",
             "BatchMode=yes",
             "-o",
-            f"ConnectTimeout={timeout}",
+            "ConnectTimeout=10",
             "-o",
             "StrictHostKeyChecking=no",
             "-o",
             "UserKnownHostsFile=/dev/null",
             f"{ssh_user}@{host}",
-            "echo TRILHO_OK && (docker --version 2>/dev/null || echo NO_DOCKER)",
+            remote_cmd,
         ]
         result = subprocess.run(  # noqa: S603  # nosec B603
             cmd,
             capture_output=True,
             text=True,
-            timeout=timeout + 5,
+            timeout=timeout,
             check=False,
         )
+        return result.returncode, result.stdout, result.stderr
     except subprocess.TimeoutExpired:
-        return False, f"Tempo esgotado ao conectar em {ssh_user}@{host}:{port}."
+        return 124, "", f"Tempo esgotado ao executar comando em {ssh_user}@{host}:{port}."
     except OSError as exc:
-        return False, f"Erro ao executar SSH: {exc}"
+        return 1, "", f"Erro ao executar SSH: {exc}"
     finally:
         key_path.unlink(missing_ok=True)
 
-    if result.returncode != 0:
-        err = (result.stderr or result.stdout or "Falha desconhecida").strip().splitlines()
-        detail = err[-1] if err else "Falha na autenticação SSH."
-        return False, f"Falha SSH: {detail}"
 
-    lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+def test_ssh_connection(
+    *,
+    host: str,
+    port: int,
+    ssh_user: str,
+    ssh_key: str,
+    timeout: int = 10,
+) -> tuple[bool, str]:
+    """Executa um teste SSH real e verifica se o Docker está disponível na VPS."""
+    code, out, err = _run_ssh(
+        host=host,
+        port=port,
+        ssh_user=ssh_user,
+        ssh_key=ssh_key,
+        remote_cmd="echo TRILHO_OK && (docker --version 2>/dev/null || echo NO_DOCKER)",
+        timeout=timeout + 5,
+    )
+    if code != 0:
+        detail = (err or out or "Falha na autenticação SSH.").strip().splitlines()
+        return False, f"Falha SSH: {detail[-1] if detail else 'Falha na autenticação SSH.'}"
+
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
     if "NO_DOCKER" in lines:
         return True, "SSH conectado com sucesso (aviso: Docker ainda não instalado na VPS)."
     docker_line = next((line for line in lines if line.startswith("Docker version")), "")
     if docker_line:
         return True, f"SSH conectado com sucesso ({docker_line})."
     return True, "SSH conectado com sucesso."
+
+
+def _format_env_file(env_vars: dict[str, str]) -> str:
+    lines: list[str] = []
+    for key, value in sorted(env_vars.items()):
+        if not _SAFE_ENV_KEY_RE.match(key):
+            continue
+        clean_val = value.replace("\n", "").replace("\r", "")
+        lines.append(f"{key}={clean_val}")
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def deploy_build_on_vps(
+    *,
+    host: str,
+    port: int,
+    ssh_user: str,
+    ssh_key: str,
+    app_name: str,
+    repo_full_name: str,
+    branch: str,
+    app_port: int,
+    env_vars: dict[str, str],
+    image_tag: str | None = None,
+) -> dict[str, object]:
+    """Faz clone/pull do repositório na VPS, builda a imagem Docker e sobe o container."""
+    if not _SAFE_NAME_RE.match(app_name):
+        return {"ok": False, "tag": image_tag or "unknown", "logs": ["Nome de app inválido."]}
+    if not _SAFE_REPO_RE.match(repo_full_name):
+        return {"ok": False, "tag": image_tag or "unknown", "logs": ["Repositório inválido."]}
+    if not _SAFE_BRANCH_RE.match(branch):
+        return {"ok": False, "tag": image_tag or "unknown", "logs": ["Branch inválida."]}
+    if image_tag and not _SAFE_TAG_RE.match(image_tag):
+        return {"ok": False, "tag": image_tag, "logs": ["Tag de imagem inválida."]}
+
+    app_dir = f"/opt/trilho/apps/{app_name}"
+    repo_url = f"https://github.com/{repo_full_name}.git"
+    env_b64 = base64.b64encode(_format_env_file(env_vars).encode("utf-8")).decode("ascii")
+    requested_tag = shlex.quote(image_tag or "")
+
+    script = "\n".join(
+        [
+            "set -e",
+            "command -v docker >/dev/null || { echo 'Docker não instalado na VPS.'; exit 1; }",
+            "command -v git >/dev/null || { echo 'Git não instalado na VPS.'; exit 1; }",
+            f"mkdir -p {shlex.quote(app_dir)}",
+            f"if [ ! -d {shlex.quote(app_dir)}/.git ]; then",
+            f"  git clone --depth 1 -b {shlex.quote(branch)} "
+            f"{shlex.quote(repo_url)} {shlex.quote(app_dir)}",
+            "else",
+            f"  git -C {shlex.quote(app_dir)} fetch --depth 1 origin {shlex.quote(branch)}",
+            f"  git -C {shlex.quote(app_dir)} checkout -B {shlex.quote(branch)} FETCH_HEAD",
+            "fi",
+            f"TAG={requested_tag}",
+            f'if [ -z "$TAG" ]; then '
+            f"TAG=$(git -C {shlex.quote(app_dir)} rev-parse --short HEAD); fi",
+            f'IMAGE="trilho/{app_name}:$TAG"',
+            f"echo {shlex.quote(env_b64)} | base64 -d > {shlex.quote(app_dir)}/.env.trilho",
+            f"chmod 600 {shlex.quote(app_dir)}/.env.trilho",
+            'echo "TRILHO_TAG=$TAG"',
+            'echo "Buildando $IMAGE..."',
+            f'docker build -t "$IMAGE" {shlex.quote(app_dir)}',
+            f"docker rm -f {shlex.quote(app_name)} >/dev/null 2>&1 || true",
+            f"docker run -d --name {shlex.quote(app_name)} --restart unless-stopped "
+            f"-p {app_port}:{app_port} --env-file {shlex.quote(app_dir)}/.env.trilho "
+            '"$IMAGE"',
+            "sleep 2",
+            f"docker ps --filter name=^{app_name}$ --format '{{{{.Status}}}}'",
+            f"docker logs --tail 25 {shlex.quote(app_name)} 2>&1 || true",
+        ]
+    )
+
+    code, out, err = _run_ssh(
+        host=host,
+        port=port,
+        ssh_user=ssh_user,
+        ssh_key=ssh_key,
+        remote_cmd=f"sh -c {shlex.quote(script)}",
+        timeout=300,
+    )
+    combined = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
+    resolved_tag = image_tag or "latest"
+    for line in combined:
+        if line.startswith("TRILHO_TAG="):
+            resolved_tag = line.removeprefix("TRILHO_TAG=").strip()
+            break
+    return {
+        "ok": code == 0,
+        "tag": resolved_tag,
+        "logs": combined[-40:],
+    }
+
+
+def rollback_on_vps(
+    *,
+    host: str,
+    port: int,
+    ssh_user: str,
+    ssh_key: str,
+    app_name: str,
+    app_port: int,
+    image_tag: str,
+) -> dict[str, object]:
+    """Reativa uma tag de imagem local já buildada anteriormente na VPS."""
+    if not _SAFE_NAME_RE.match(app_name) or not _SAFE_TAG_RE.match(image_tag):
+        return {"ok": False, "logs": ["Nome de app ou tag inválida."]}
+
+    app_dir = f"/opt/trilho/apps/{app_name}"
+    image = f"trilho/{app_name}:{image_tag}"
+    script = "\n".join(
+        [
+            "set -e",
+            f"docker image inspect {shlex.quote(image)} >/dev/null",
+            f"docker rm -f {shlex.quote(app_name)} >/dev/null 2>&1 || true",
+            "ENV_FLAG=''",
+            f"if [ -f {shlex.quote(app_dir)}/.env.trilho ]; then "
+            f'ENV_FLAG="--env-file {shlex.quote(app_dir)}/.env.trilho"; fi',
+            f"docker run -d --name {shlex.quote(app_name)} --restart unless-stopped "
+            f"-p {app_port}:{app_port} $ENV_FLAG {shlex.quote(image)}",
+            "sleep 2",
+            f"docker logs --tail 25 {shlex.quote(app_name)} 2>&1 || true",
+        ]
+    )
+    code, out, err = _run_ssh(
+        host=host,
+        port=port,
+        ssh_user=ssh_user,
+        ssh_key=ssh_key,
+        remote_cmd=f"sh -c {shlex.quote(script)}",
+        timeout=60,
+    )
+    combined = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
+    return {"ok": code == 0, "logs": combined[-40:]}
+
+
+def fetch_container_logs(
+    *,
+    host: str,
+    port: int,
+    ssh_user: str,
+    ssh_key: str,
+    app_name: str,
+    tail: int = 50,
+) -> tuple[bool, list[str]]:
+    if not _SAFE_NAME_RE.match(app_name):
+        return False, ["Nome de app inválido."]
+    safe_tail = max(1, min(int(tail), 500))
+    code, out, err = _run_ssh(
+        host=host,
+        port=port,
+        ssh_user=ssh_user,
+        ssh_key=ssh_key,
+        remote_cmd=f"docker logs --tail {safe_tail} {shlex.quote(app_name)} 2>&1",
+        timeout=15,
+    )
+    lines = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
+    return code == 0, lines

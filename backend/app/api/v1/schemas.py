@@ -133,7 +133,7 @@ class WebhookTokenResponse(BaseModel):
 
 
 class DeployRequest(BaseModel):
-    image_tag: str = Field(..., min_length=1, max_length=80)
+    image_tag: str | None = Field(default=None, max_length=80)
 
 
 class DeploymentResponse(BaseModel):
