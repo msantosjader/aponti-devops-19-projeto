@@ -112,6 +112,10 @@ const DEMO_LOGS = {
   ],
 };
 
+function makeId(prefix) {
+  return `${prefix}-${crypto.randomUUID()}`;
+}
+
 function StatusBadge({ status }) {
   const isOk = status === 'healthy' || status === 'simulated_ok' || status === 'online';
   return <span className={`badge ${isOk ? 'badge-ok' : ''}`}>{status}</span>;
@@ -289,19 +293,59 @@ function App() {
   );
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    let active = true;
+    (async () => {
+      try {
+        await api.health();
+        const [srv, cbs, appList] = await Promise.all([
+          api.listServers(),
+          api.listCookbooks(),
+          api.listApps(),
+        ]);
+        if (!active) return;
+        setApiOnline(true);
+        setDemoMode(false);
+        setServers(srv);
+        setCookbooks(cbs);
+        setApps(appList);
+        setAppForm((prev) => ({
+          ...prev,
+          cookbook_id: prev.cookbook_id || cbs[0]?.id || '',
+          server_id: prev.server_id || srv[0]?.id || '',
+        }));
+      } catch {
+        if (!active) return;
+        enableDemo();
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [enableDemo]);
 
   useEffect(() => {
-    loadAppDetails(selectedAppId);
-  }, [selectedAppId, loadAppDetails]);
+    if (!selectedAppId || demoMode) return;
+    let active = true;
+    Promise.all([api.listDeployments(selectedAppId), api.getLogs(selectedAppId)])
+      .then(([deploys, logRes]) => {
+        if (!active) return;
+        setDeploymentsByApp((prev) => ({ ...prev, [selectedAppId]: deploys }));
+        setLogsByApp((prev) => ({ ...prev, [selectedAppId]: logRes.lines }));
+      })
+      .catch((err) => {
+        if (active) showError(err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedAppId, demoMode]);
 
   const handleCreateServer = async (event) => {
     event.preventDefault();
     setFeedback(null);
     if (demoMode) {
       const created = {
-        id: `demo-srv-${Date.now()}`,
+        id: makeId('demo-srv'),
         name: serverForm.name,
         host: serverForm.host,
         port: Number(serverForm.port),
@@ -351,7 +395,7 @@ function App() {
     if (demoMode) {
       const cb = cookbooks.find((item) => item.id === appForm.cookbook_id);
       const created = {
-        id: `demo-app-${Date.now()}`,
+        id: makeId('demo-app'),
         name: appForm.name,
         repo_full_name: appForm.repo_full_name,
         branch: appForm.branch,
@@ -395,7 +439,7 @@ function App() {
     const tag = deployTag.trim();
     if (demoMode) {
       const dep = {
-        id: `demo-dep-${Date.now()}`,
+        id: makeId('demo-dep'),
         app_id: selectedAppId,
         image_tag: tag,
         action: 'deploy',
@@ -440,7 +484,7 @@ function App() {
     setFeedback(null);
     if (demoMode) {
       const dep = {
-        id: `demo-dep-${Date.now()}`,
+        id: makeId('demo-dep'),
         app_id: selectedAppId,
         image_tag: deployment.image_tag,
         action: 'rollback',
