@@ -358,3 +358,32 @@ def test_encryption_at_rest_and_delete_endpoints(tmp_path, monkeypatch):
 
     assert client.delete(f"/api/v1/apps/{app_data['id']}").status_code == 204
     assert client.delete(f"/api/v1/servers/{temp_server['id']}").status_code == 204
+
+
+def test_parse_used_ports_and_free_port_endpoint(monkeypatch):
+    from app.services.ssh import _parse_used_ports
+
+    sample = "0.0.0.0:2222->22/tcp\n127.0.0.1:8080->8080/tcp\n127.0.0.1:9000-9001->9000-9001/tcp\n"
+    parsed = _parse_used_ports(sample)
+    assert 2222 in parsed
+    assert 8080 in parsed
+    assert 9000 in parsed
+    assert 9001 in parsed
+
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.servers.find_free_port_on_vps",
+        lambda **kwargs: (8081, [8000, 8080]),
+    )
+    server = client.post(
+        "/api/v1/servers",
+        json={
+            "name": "vps-ports",
+            "host": "127.0.0.1",
+            "port": 2222,
+            "ssh_user": "root",
+            "ssh_key": "FAKE-SSH-KEY-FOR-TEST-ONLY",
+        },
+    ).json()
+    res = client.get(f"/api/v1/servers/{server['id']}/free-port?preferred=8080")
+    assert res.status_code == 200
+    assert res.json()["suggested_port"] == 8081

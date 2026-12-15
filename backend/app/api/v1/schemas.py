@@ -30,6 +30,13 @@ class ServerTestResponse(BaseModel):
     last_checked_at: str
 
 
+class FreePortResponse(BaseModel):
+    server_id: str
+    preferred: int
+    suggested_port: int
+    used_ports: list[int]
+
+
 # --- Cookbooks ---
 
 

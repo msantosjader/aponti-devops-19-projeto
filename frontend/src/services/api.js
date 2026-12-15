@@ -37,6 +37,8 @@ export const api = {
     request('/api/v1/servers', { method: 'POST', body: JSON.stringify(payload) }),
   deleteServer: (serverId) => request(`/api/v1/servers/${serverId}`, { method: 'DELETE' }),
   testServer: (serverId) => request(`/api/v1/servers/${serverId}/test`, { method: 'POST' }),
+  getFreePort: (serverId, preferred = 8080) =>
+    request(`/api/v1/servers/${serverId}/free-port?preferred=${encodeURIComponent(preferred)}`),
 
   listCookbooks: () => request('/api/v1/cookbooks'),
   createCookbook: (payload) =>

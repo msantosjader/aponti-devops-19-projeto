@@ -1,7 +1,7 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
-from app.api.v1.schemas import ServerCreate, ServerResponse, ServerTestResponse
-from app.services.ssh import test_ssh_connection
+from app.api.v1.schemas import FreePortResponse, ServerCreate, ServerResponse, ServerTestResponse
+from app.services.ssh import find_free_port_on_vps, test_ssh_connection
 from app.services.store import store
 
 router = APIRouter(prefix="/servers", tags=["Servidores"])
@@ -47,6 +47,33 @@ async def test_server(server_id: str):
         status=updated["status"],
         message=message,
         last_checked_at=updated["last_checked_at"],
+    )
+
+
+@router.get("/{server_id}/free-port", response_model=FreePortResponse)
+async def get_free_port(
+    server_id: str,
+    preferred: int = Query(default=8080, ge=1, le=65535),
+):
+    """Consulta portas ocupadas na VPS (via SSH) e sugere a primeira livre."""
+    server_secret = store.get_server_with_key(server_id)
+    if server_secret is None:
+        raise HTTPException(status_code=404, detail="Servidor não encontrado.")
+
+    db_ports = {int(app["port"]) for app in store.list_apps() if app["server_id"] == server_id}
+    suggested, used = find_free_port_on_vps(
+        host=server_secret["host"],
+        port=server_secret["port"],
+        ssh_user=server_secret["ssh_user"],
+        ssh_key=server_secret["ssh_key"],
+        preferred=preferred,
+        extra_used=db_ports,
+    )
+    return FreePortResponse(
+        server_id=server_id,
+        preferred=preferred,
+        suggested_port=suggested,
+        used_ports=used,
     )
 
 

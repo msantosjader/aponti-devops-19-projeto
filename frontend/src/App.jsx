@@ -271,6 +271,7 @@ function App() {
   const [analyzingRepo, setAnalyzingRepo] = useState(false);
   const [repoBranches, setRepoBranches] = useState([]);
   const [testingServerId, setTestingServerId] = useState(null);
+  const [liveSuggestedPort, setLiveSuggestedPort] = useState(null);
 
   const [serverForm, setServerForm] = useState({
     name: '',
@@ -967,7 +968,28 @@ function App() {
     return candidate;
   };
   const selectedCookbook = cookbooks.find((cb) => cb.id === appForm.cookbook_id);
-  const suggestedPort = suggestFreePort(appForm.server_id, selectedCookbook?.default_port || 8080);
+  const fallbackSuggestedPort = suggestFreePort(
+    appForm.server_id,
+    selectedCookbook?.default_port || 8080
+  );
+  const suggestedPort = liveSuggestedPort ?? fallbackSuggestedPort;
+  const preferredPort = selectedCookbook?.default_port || 8080;
+
+  useEffect(() => {
+    if (demoMode || !appForm.server_id) return;
+    let active = true;
+    api
+      .getFreePort(appForm.server_id, preferredPort)
+      .then((res) => {
+        if (active) setLiveSuggestedPort(res.suggested_port);
+      })
+      .catch(() => {
+        if (active) setLiveSuggestedPort(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [demoMode, appForm.server_id, preferredPort, apps.length]);
 
   const onlineServersCount = servers.filter((srv) => srv.status === 'online').length;
 

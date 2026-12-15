@@ -330,3 +330,52 @@ def fetch_container_logs(
     )
     lines = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
     return code == 0, lines
+
+
+def _parse_used_ports(raw_output: str) -> set[int]:
+    ports: set[int] = set()
+    # Captura portas de `docker ps --format '{{.Ports}}'` (ex.: :8080->, :9000-9001->)
+    for match in re.finditer(r":(\d+)(?:-(\d+))?->", raw_output):
+        start = int(match.group(1))
+        end = int(match.group(2)) if match.group(2) else start
+        if 1 <= start <= end <= 65535 and (end - start) <= 100:
+            ports.update(range(start, end + 1))
+    # Captura portas de `ss -tln` (ex.: LISTEN 0 4096 127.0.0.1:8000)
+    for line in raw_output.splitlines():
+        if "LISTEN" not in line:
+            continue
+        for match in re.finditer(r":(\d+)\s", line):
+            val = int(match.group(1))
+            if 1 <= val <= 65535:
+                ports.add(val)
+    return ports
+
+
+def find_free_port_on_vps(
+    *,
+    host: str,
+    port: int,
+    ssh_user: str,
+    ssh_key: str,
+    preferred: int = 8080,
+    extra_used: set[int] | None = None,
+) -> tuple[int, list[int]]:
+    """Consulta portas realmente em uso na VPS (Docker/ss) e devolve a primeira livre."""
+    code, out, _ = _run_ssh(
+        host=host,
+        port=port,
+        ssh_user=ssh_user,
+        ssh_key=ssh_key,
+        remote_cmd="docker ps --format '{{.Ports}}' 2>/dev/null; ss -tln 2>/dev/null || true",
+        timeout=10,
+    )
+    used = set(extra_used or ())
+    if code == 0:
+        used.update(_parse_used_ports(out))
+    if host in ("127.0.0.1", "localhost"):
+        used.update({8000, 5173})
+
+    candidate = max(1024, min(preferred, 65535))
+    while candidate in used and candidate < 65535:
+        candidate += 1
+    return candidate, sorted(used)
