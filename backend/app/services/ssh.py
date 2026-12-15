@@ -120,8 +120,9 @@ def deploy_build_on_vps(
     app_port: int,
     env_vars: dict[str, str],
     image_tag: str | None = None,
+    cookbook_files: list[dict[str, str]] | None = None,
 ) -> dict[str, object]:
-    """Faz clone/pull do repositório na VPS, builda a imagem Docker e sobe o container."""
+    """Faz clone/pull na VPS, injeta arquivos do cookbook se faltarem, builda e sobe."""
     if not _SAFE_NAME_RE.match(app_name):
         return {"ok": False, "tag": image_tag or "unknown", "logs": ["Nome de app inválido."]}
     if not _SAFE_REPO_RE.match(repo_full_name):
@@ -136,6 +137,21 @@ def deploy_build_on_vps(
     env_b64 = base64.b64encode(_format_env_file(env_vars).encode("utf-8")).decode("ascii")
     requested_tag = shlex.quote(image_tag or "")
 
+    # Injeta apenas arquivos de build do cookbook que ainda não existam no repositório.
+    inject_lines: list[str] = []
+    allowed_inject = {"Dockerfile", "nginx.conf", ".dockerignore"}
+    for item in cookbook_files or []:
+        output_name = item.get("output", "")
+        if output_name not in allowed_inject:
+            continue
+        target_file = f"{app_dir}/{output_name}"
+        content_b64 = base64.b64encode(item.get("content", "").encode("utf-8")).decode("ascii")
+        inject_lines.append(
+            f"if [ ! -f {shlex.quote(target_file)} ]; then "
+            f'echo "Injetando {output_name} do cookbook (ausente no repo)."; '
+            f"echo {shlex.quote(content_b64)} | base64 -d > {shlex.quote(target_file)}; fi"
+        )
+
     script = "\n".join(
         [
             "set -e",
@@ -149,6 +165,7 @@ def deploy_build_on_vps(
             f"  git -C {shlex.quote(app_dir)} fetch --depth 1 origin {shlex.quote(branch)}",
             f"  git -C {shlex.quote(app_dir)} checkout -B {shlex.quote(branch)} FETCH_HEAD",
             "fi",
+            *inject_lines,
             f"TAG={requested_tag}",
             f'if [ -z "$TAG" ]; then '
             f"TAG=$(git -C {shlex.quote(app_dir)} rev-parse --short HEAD); fi",

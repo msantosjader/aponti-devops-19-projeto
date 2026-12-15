@@ -9,7 +9,7 @@ from app.api.v1.schemas import (
     DeployRequest,
     WebhookTokenResponse,
 )
-from app.services.cookbooks import get_cookbook
+from app.services.cookbooks import get_cookbook, render_cookbook
 from app.services.ssh import (
     deploy_build_on_vps,
     fetch_container_logs,
@@ -138,6 +138,17 @@ async def trigger_deploy(app_id: str, request: DeployRequest):
         raise HTTPException(status_code=404, detail="Servidor destino não encontrado.")
 
     env_vars = store.get_runtime_env_vars(app_id)
+    cookbook_files = (
+        render_cookbook(
+            app["cookbook_id"],
+            app_name=app["name"],
+            repo_full_name=app["repo_full_name"],
+            branch=app["branch"],
+            port=app["port"],
+            healthcheck_path=app["healthcheck_path"],
+        )
+        or []
+    )
     result = deploy_build_on_vps(
         host=server["host"],
         port=server["port"],
@@ -149,6 +160,7 @@ async def trigger_deploy(app_id: str, request: DeployRequest):
         app_port=app["port"],
         env_vars=env_vars,
         image_tag=request.image_tag.strip() if request.image_tag else None,
+        cookbook_files=cookbook_files,
     )
     ok = bool(result["ok"])
     deployment = store.create_deployment(
