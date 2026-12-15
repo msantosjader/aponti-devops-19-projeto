@@ -147,8 +147,10 @@ def deploy_build_on_vps(
         target_file = f"{app_dir}/{output_name}"
         content_b64 = base64.b64encode(item.get("content", "").encode("utf-8")).decode("ascii")
         inject_lines.append(
-            f"if [ ! -f {shlex.quote(target_file)} ]; then "
-            f'echo "Injetando {output_name} do cookbook (ausente no repo)."; '
+            f"if [ ! -f {shlex.quote(target_file)} ] || "
+            f"! git -C {shlex.quote(app_dir)} ls-files --error-unmatch "
+            f"{shlex.quote(output_name)} >/dev/null 2>&1; then "
+            f'echo "Aplicando {output_name} do cookbook (ausente no repo)."; '
             f"echo {shlex.quote(content_b64)} | base64 -d > {shlex.quote(target_file)}; fi"
         )
 
