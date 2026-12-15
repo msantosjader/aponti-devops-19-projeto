@@ -21,6 +21,10 @@ async function request(path, options = {}) {
     throw new Error(detail);
   }
 
+  if (response.status === 204) {
+    return null;
+  }
+
   return response.json();
 }
 
@@ -31,6 +35,7 @@ export const api = {
   listServers: () => request('/api/v1/servers'),
   createServer: (payload) =>
     request('/api/v1/servers', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteServer: (serverId) => request(`/api/v1/servers/${serverId}`, { method: 'DELETE' }),
   testServer: (serverId) => request(`/api/v1/servers/${serverId}/test`, { method: 'POST' }),
 
   listCookbooks: () => request('/api/v1/cookbooks'),
@@ -45,11 +50,14 @@ export const api = {
   listApps: () => request('/api/v1/apps'),
   createApp: (payload) =>
     request('/api/v1/apps', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteApp: (appId) => request(`/api/v1/apps/${appId}`, { method: 'DELETE' }),
   updateAppEnv: (appId, envVars, kinds = {}) =>
     request(`/api/v1/apps/${appId}/env`, {
       method: 'PUT',
       body: JSON.stringify({ env_vars: envVars, kinds }),
     }),
+  deleteAppEnv: (appId, key) =>
+    request(`/api/v1/apps/${appId}/env/${encodeURIComponent(key)}`, { method: 'DELETE' }),
   rotateWebhookToken: (appId) =>
     request(`/api/v1/apps/${appId}/webhook-token/rotate`, { method: 'POST' }),
   triggerDeploy: (appId, imageTag) =>

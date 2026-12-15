@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from app.core.config import settings
+from app.services.crypto import decrypt_secret, encrypt_secret
 
 
 def _now_iso() -> str:
@@ -107,10 +108,11 @@ class SQLiteStore:
     def github_token(self) -> str | None:
         with self._connect() as conn:
             row = conn.execute("SELECT token FROM github_connection WHERE id = 1").fetchone()
-            return row["token"] if row else None
+            return decrypt_secret(row["token"]) if row else None
 
     def set_github_connection(self, token: str, login: str) -> dict[str, Any]:
         now = _now_iso()
+        encrypted = encrypt_secret(token)
         with self._connect() as conn:
             conn.execute(
                 """
@@ -121,7 +123,7 @@ class SQLiteStore:
                     login = excluded.login,
                     connected_at = excluded.connected_at
                 """,
-                (token, login, now),
+                (encrypted, login, now),
             )
         return self.get_github_status()
 
@@ -168,13 +170,14 @@ class SQLiteStore:
     ) -> dict[str, Any]:
         server_id = str(uuid4())
         now = _now_iso()
+        encrypted_key = encrypt_secret(ssh_key)
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO servers (id, name, host, port, ssh_user, ssh_key, status, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'untested', ?)
                 """,
-                (server_id, name, host, port, ssh_user, ssh_key, now),
+                (server_id, name, host, port, ssh_user, encrypted_key, now),
             )
             row = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
         return self._server_row(row)
@@ -193,7 +196,23 @@ class SQLiteStore:
         """Uso interno apenas: nunca retornar ssh_key em endpoints HTTP."""
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM servers WHERE id = ?", (server_id,)).fetchone()
-        return dict(row) if row else None
+        if not row:
+            return None
+        data = dict(row)
+        data["ssh_key"] = decrypt_secret(data["ssh_key"])
+        return data
+
+    def delete_server(self, server_id: str) -> str:
+        """Remove um servidor. Retorna 'ok', 'not_found' ou 'in_use'."""
+        with self._connect() as conn:
+            in_use = conn.execute(
+                "SELECT 1 FROM apps WHERE server_id = ? LIMIT 1",
+                (server_id,),
+            ).fetchone()
+            if in_use:
+                return "in_use"
+            cur = conn.execute("DELETE FROM servers WHERE id = ?", (server_id,))
+            return "ok" if cur.rowcount > 0 else "not_found"
 
     def update_server_status(self, server_id: str, status: str) -> dict[str, Any] | None:
         now = _now_iso()
@@ -307,6 +326,22 @@ class SQLiteStore:
                 return None
         return new_token
 
+    def delete_app(self, app_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM apps WHERE id = ?", (app_id,))
+            return cur.rowcount > 0
+
+    def delete_env_var(self, app_id: str, key: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "DELETE FROM app_env_vars WHERE app_id = ? AND key = ?",
+                (app_id, key),
+            )
+            return self._app_row(conn, row)
+
     def update_env_vars(
         self,
         app_id: str,
@@ -322,6 +357,7 @@ class SQLiteStore:
                 kind = (kinds or {}).get(key, "runtime")
                 if kind not in ("runtime", "build"):
                     kind = "runtime"
+                encrypted_val = encrypt_secret(value)
                 conn.execute(
                     """
                     INSERT INTO app_env_vars (app_id, key, value, kind)
@@ -330,7 +366,7 @@ class SQLiteStore:
                         value = excluded.value,
                         kind = excluded.kind
                     """,
-                    (app_id, key, value, kind),
+                    (app_id, key, encrypted_val, kind),
                 )
             conn.execute(
                 "INSERT INTO logs (app_id, line, created_at) VALUES (?, ?, ?)",
@@ -349,7 +385,7 @@ class SQLiteStore:
                 "SELECT key, value FROM app_env_vars WHERE app_id = ? AND kind = 'runtime'",
                 (app_id,),
             ).fetchall()
-        return {row["key"]: row["value"] for row in rows}
+        return {row["key"]: decrypt_secret(row["value"]) for row in rows}
 
     # --- Deploys ---
     def create_deployment(

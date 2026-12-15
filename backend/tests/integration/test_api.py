@@ -284,3 +284,61 @@ def test_create_cookbook_in_temp_dir(tmp_path, monkeypatch):
         },
     )
     assert dup.status_code == 409
+
+
+def test_encryption_at_rest_and_delete_endpoints(tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setenv("TRILHO_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    temp_server = client.post(
+        "/api/v1/servers",
+        json={
+            "name": "vps-enc",
+            "host": "203.0.113.50",
+            "port": 22,
+            "ssh_user": "ubuntu",
+            "ssh_key": "SUPER-SECRET-SSH-KEY",
+        },
+    ).json()
+
+    # Garante que no SQLite não está em texto puro.
+    with store._connect() as conn:
+        raw_row = conn.execute(
+            "SELECT ssh_key FROM servers WHERE id = ?", (temp_server["id"],)
+        ).fetchone()
+    assert raw_row["ssh_key"].startswith("enc:v1:")
+    assert "SUPER-SECRET-SSH-KEY" not in raw_row["ssh_key"]
+    assert store.get_server_with_key(temp_server["id"])["ssh_key"] == "SUPER-SECRET-SSH-KEY"
+
+    app_data = client.post(
+        "/api/v1/apps",
+        json={
+            "name": "app-enc",
+            "repo_full_name": "linhasecolunas/portal",
+            "branch": "main",
+            "cookbook_id": "nextjs",
+            "server_id": temp_server["id"],
+        },
+    ).json()
+    client.put(
+        f"/api/v1/apps/{app_data['id']}/env",
+        json={"env_vars": {"APP_SAMPLE_VAR": "fake-value-123"}},
+    )
+    with store._connect() as conn:
+        raw_env = conn.execute(
+            "SELECT value FROM app_env_vars WHERE app_id = ? AND key = 'APP_SAMPLE_VAR'",
+            (app_data["id"],),
+        ).fetchone()
+    assert raw_env["value"].startswith("enc:v1:")
+    assert store.get_runtime_env_vars(app_data["id"])["APP_SAMPLE_VAR"] == "fake-value-123"
+
+    # Servidor em uso não pode ser removido -> 409.
+    assert client.delete(f"/api/v1/servers/{temp_server['id']}").status_code == 409
+
+    # Remove env var, app e depois servidor.
+    del_env = client.delete(f"/api/v1/apps/{app_data['id']}/env/APP_SAMPLE_VAR")
+    assert del_env.status_code == 200
+    assert del_env.json()["env_keys"] == []
+
+    assert client.delete(f"/api/v1/apps/{app_data['id']}").status_code == 204
+    assert client.delete(f"/api/v1/servers/{temp_server['id']}").status_code == 204

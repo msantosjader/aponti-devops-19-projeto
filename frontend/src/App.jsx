@@ -452,6 +452,72 @@ function App() {
     }
   };
 
+  const handleDeleteServer = async (srv) => {
+    if (!window.confirm(`Remover o servidor "${srv.name}"?`)) return;
+    setFeedback(null);
+    if (demoMode) {
+      setServers((prev) => prev.filter((item) => item.id !== srv.id));
+      showOk(`Servidor "${srv.name}" removido (modo demo).`);
+      return;
+    }
+    try {
+      await api.deleteServer(srv.id);
+      await loadAll();
+      showOk(`Servidor "${srv.name}" removido.`);
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleDeleteApp = async (appItem) => {
+    if (!window.confirm(`Remover a aplicação "${appItem.name}" e seus deploys/logs?`)) return;
+    setFeedback(null);
+    if (demoMode) {
+      setApps((prev) => prev.filter((item) => item.id !== appItem.id));
+      if (selectedAppId === appItem.id) setSelectedAppId(null);
+      showOk(`Aplicação "${appItem.name}" removida (modo demo).`);
+      return;
+    }
+    try {
+      await api.deleteApp(appItem.id);
+      if (selectedAppId === appItem.id) setSelectedAppId(null);
+      await loadAll();
+      showOk(`Aplicação "${appItem.name}" removida.`);
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleDeleteEnv = async (appId, key) => {
+    if (!window.confirm(`Remover a variável "${key}"?`)) return;
+    setFeedback(null);
+    try {
+      await api.deleteAppEnv(appId, key);
+      await loadAll();
+      await loadAppDetails(appId);
+      showOk(`Variável "${key}" removida.`);
+    } catch (err) {
+      showError(err);
+    }
+  };
+
+  const handleDetectAppEnvKeys = async (appItem) => {
+    if (!appItem?.repo_full_name?.includes('/')) return;
+    setFeedback(null);
+    const [owner, repo] = appItem.repo_full_name.split('/', 2);
+    try {
+      const result = await api.githubAnalyzeRepo(owner, repo, appItem.branch || 'main');
+      setRepoAnalysis(result);
+      if ((result.suggested_env_keys || []).length > 0) {
+        showOk(`${result.suggested_env_keys.length} variável(is) encontrada(s) no .env.example.`);
+      } else {
+        showOk('Nenhuma variável encontrada em .env.example neste repositório.');
+      }
+    } catch (err) {
+      showError(err);
+    }
+  };
+
   const handleTestServer = async (serverId) => {
     setFeedback(null);
     if (demoMode) {
@@ -981,13 +1047,20 @@ function App() {
                         <td>
                           <StatusBadge status={srv.status} />
                         </td>
-                        <td>
+                        <td className="row-actions">
                           <button
                             className="btn"
                             type="button"
                             onClick={() => handleTestServer(srv.id)}
                           >
                             Testar conexão
+                          </button>
+                          <button
+                            className="btn"
+                            type="button"
+                            onClick={() => handleDeleteServer(srv)}
+                          >
+                            Remover
                           </button>
                         </td>
                       </tr>
@@ -1411,13 +1484,20 @@ function App() {
                         <td>
                           <StatusBadge status={item.status} />
                         </td>
-                        <td>
+                        <td className="row-actions">
                           <button
                             className="btn"
                             type="button"
                             onClick={() => setSelectedAppId(item.id)}
                           >
                             Ver deploys e logs
+                          </button>
+                          <button
+                            className="btn"
+                            type="button"
+                            onClick={() => handleDeleteApp(item)}
+                          >
+                            Remover
                           </button>
                         </td>
                       </tr>
@@ -1472,7 +1552,33 @@ function App() {
                   </p>
                 )}
 
-                <h4 style={{ margin: '1rem 0 0.4rem' }}>Variáveis de ambiente</h4>
+                <div className="row-actions" style={{ margin: '1rem 0 0.4rem', alignItems: 'center' }}>
+                  <h4 style={{ margin: 0 }}>Variáveis de ambiente</h4>
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={demoMode || !githubStatus.connected}
+                    onClick={() => handleDetectAppEnvKeys(selectedApp)}
+                  >
+                    Ler .env.example
+                  </button>
+                </div>
+                {repoAnalysis?.repo_full_name === selectedApp.repo_full_name &&
+                  (repoAnalysis.suggested_env_keys || []).length > 0 && (
+                    <div className="row-actions" style={{ marginBottom: '0.5rem' }}>
+                      <span className="hint">Sugeridas do repositório:</span>
+                      {repoAnalysis.suggested_env_keys.map((key) => (
+                        <button
+                          key={key}
+                          className="btn"
+                          type="button"
+                          onClick={() => setEnvForm((prev) => ({ ...prev, key }))}
+                        >
+                          + {key}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 <form className="row-actions" onSubmit={handleSaveEnv} autoComplete="off">
                   <input
                     required
@@ -1519,14 +1625,20 @@ function App() {
                   </button>
                 </form>
                 {(selectedApp.env_items || []).length > 0 && (
-                  <p className="hint" style={{ marginTop: '0.4rem' }}>
-                    Chaves salvas:{' '}
+                  <div className="row-actions" style={{ marginTop: '0.5rem' }}>
+                    <span className="hint">Chaves salvas (criptografadas):</span>
                     {selectedApp.env_items.map((item) => (
-                      <code key={item.key} style={{ marginRight: '0.5rem' }}>
-                        {item.key} ({item.kind})
-                      </code>
+                      <button
+                        key={item.key}
+                        className="btn"
+                        type="button"
+                        title="Clique para remover esta variável"
+                        onClick={() => handleDeleteEnv(selectedApp.id, item.key)}
+                      >
+                        {item.key} ({item.kind}) ×
+                      </button>
                     ))}
-                  </p>
+                  </div>
                 )}
                 {lastPrUrl && (
                   <p className="hint" style={{ marginTop: '0.5rem' }}>

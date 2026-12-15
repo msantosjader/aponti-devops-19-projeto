@@ -100,6 +100,25 @@ def _get_file_text(token: str, owner: str, repo: str, path: str, branch: str) ->
     return base64.b64decode(raw_b64).decode("utf-8", errors="replace")
 
 
+def _parse_env_keys(raw: str) -> list[str]:
+    """Extrai apenas nomes de variáveis de um .env.example (nunca os valores)."""
+    keys: list[str] = []
+    seen: set[str] = set()
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("export "):
+            stripped = stripped.removeprefix("export ").strip()
+        if "=" not in stripped:
+            continue
+        key = stripped.split("=", 1)[0].strip()
+        if key and key.replace("_", "").isalnum() and key not in seen:
+            seen.add(key)
+            keys.append(key)
+    return keys
+
+
 def _detect_stack_in_dir(
     token: str,
     owner: str,
@@ -273,12 +292,23 @@ def analyze_repo(token: str, owner: str, repo: str, branch: str) -> dict[str, An
         joined = ", ".join(existing_infra)
         warnings.append(f"Arquivos já existentes serão atualizados no PR: {joined}.")
 
+    # Lê apenas arquivos de exemplo (.env.example / .env.sample), nunca .env real.
+    suggested_env_keys: list[str] = []
+    for env_candidate in (".env.example", ".env.sample", "env.example"):
+        if env_candidate in root_files:
+            raw_env = _get_file_text(token, owner, repo, env_candidate, branch)
+            if raw_env:
+                for key in _parse_env_keys(raw_env):
+                    if key not in suggested_env_keys:
+                        suggested_env_keys.append(key)
+
     return {
         "repo_full_name": f"{owner}/{repo}",
         "branch": branch,
         "detected_stack": detected_stack,
         "suggested_cookbook": suggested_cookbook,
         "existing_files": existing_infra,
+        "suggested_env_keys": suggested_env_keys,
         "warnings": warnings,
     }
 

@@ -50,10 +50,26 @@ async def get_app(app_id: str):
     return app
 
 
+@router.delete("/apps/{app_id}", status_code=204)
+async def delete_app(app_id: str):
+    """Remove uma aplicação e seus deploys/logs/variáveis associados."""
+    if not store.delete_app(app_id):
+        raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+
+
 @router.put("/apps/{app_id}/env", response_model=AppResponse)
 async def update_app_env(app_id: str, request: AppEnvUpdate):
     """Atualiza as variáveis de ambiente (retorna apenas nomes e tipo, nunca valores)."""
     app = store.update_env_vars(app_id, request.env_vars, request.kinds)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    return app
+
+
+@router.delete("/apps/{app_id}/env/{key}", response_model=AppResponse)
+async def delete_app_env(app_id: str, key: str):
+    """Remove uma variável de ambiente da aplicação."""
+    app = store.delete_env_var(app_id, key)
     if app is None:
         raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
     return app

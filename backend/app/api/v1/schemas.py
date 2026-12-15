@@ -184,4 +184,5 @@ class RepoAnalysisResponse(BaseModel):
     detected_stack: str
     suggested_cookbook: str | None = None
     existing_files: list[str]
+    suggested_env_keys: list[str] = Field(default_factory=list)
     warnings: list[str]

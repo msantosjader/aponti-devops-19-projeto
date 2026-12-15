@@ -48,3 +48,16 @@ async def test_server(server_id: str):
         message=message,
         last_checked_at=updated["last_checked_at"],
     )
+
+
+@router.delete("/{server_id}", status_code=204)
+async def delete_server(server_id: str):
+    """Remove uma VPS cadastrada (bloqueia se alguma aplicação estiver vinculada)."""
+    outcome = store.delete_server(server_id)
+    if outcome == "not_found":
+        raise HTTPException(status_code=404, detail="Servidor não encontrado.")
+    if outcome == "in_use":
+        raise HTTPException(
+            status_code=409,
+            detail="Remova as aplicações vinculadas a este servidor antes de excluí-lo.",
+        )
