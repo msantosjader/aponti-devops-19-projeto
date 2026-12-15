@@ -1,8 +1,18 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.store import SQLiteStore, store
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolated_db(tmp_path, monkeypatch):
+    """Usa um SQLite temporário em cada teste para não tocar no backend/trilho.db local."""
+    temp_db = SQLiteStore(tmp_path / "test_trilho.db")
+    monkeypatch.setattr(store, "db_path", temp_db.db_path)
+    yield
 
 
 def test_health_check():
