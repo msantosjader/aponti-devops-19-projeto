@@ -229,7 +229,7 @@ function App() {
     name: '',
     repo_full_name: '',
     branch: 'main',
-    cookbook_id: 'fastapi-python',
+    cookbook_id: '',
     server_id: '',
     port: '',
   });
@@ -624,7 +624,7 @@ function App() {
       setRepoAnalysis(result);
       setAppForm((prev) => ({
         ...prev,
-        cookbook_id: result.suggested_cookbook || prev.cookbook_id,
+        cookbook_id: result.suggested_cookbook || '',
       }));
     } catch (err) {
       showError(err);
@@ -1073,9 +1073,11 @@ function App() {
                   <label htmlFor="app-cookbook">Cookbook</label>
                   <select
                     id="app-cookbook"
+                    required
                     value={appForm.cookbook_id}
                     onChange={(e) => setAppForm({ ...appForm, cookbook_id: e.target.value })}
                   >
+                    <option value="">Selecione um cookbook</option>
                     {cookbooks.map((cb) => (
                       <option key={cb.id} value={cb.id}>
                         {cb.name}
@@ -1119,7 +1121,9 @@ function App() {
                 <button
                   className="btn btn-primary"
                   type="submit"
-                  disabled={servers.length === 0 || !appForm.server_id}
+                  disabled={
+                    servers.length === 0 || !appForm.server_id || !appForm.cookbook_id
+                  }
                 >
                   Salvar aplicação
                 </button>

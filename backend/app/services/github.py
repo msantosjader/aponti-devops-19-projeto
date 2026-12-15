@@ -215,7 +215,20 @@ def analyze_repo(token: str, owner: str, repo: str, branch: str) -> dict[str, An
     # Se não achou na raiz (comum em monorepos ou apps com docker-compose), olha 1º nível.
     found_parts: list[str] = []
     if detected_stack is None:
-        skip = {".git", ".github", "docs", "scripts", "tests", "infra", "nginx"}
+        skip = {
+            ".git",
+            ".github",
+            "docs",
+            "scripts",
+            "tests",
+            "testes",
+            "testes-e2e",
+            "e2e",
+            "cypress",
+            "playwright",
+            "infra",
+            "nginx",
+        }
         candidates = [d for d in root_dirs if d not in skip and not d.startswith(".")][:6]
         for sub in candidates:
             sub_safe = quote(sub, safe="")
