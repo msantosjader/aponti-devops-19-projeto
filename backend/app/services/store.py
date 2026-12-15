@@ -331,6 +331,20 @@ class SQLiteStore:
             cur = conn.execute("DELETE FROM apps WHERE id = ?", (app_id,))
             return cur.rowcount > 0
 
+    def update_app_status(self, app_id: str, status: str, log_lines: list[str] | None = None):
+        now = _now_iso()
+        with self._connect() as conn:
+            cur = conn.execute("UPDATE apps SET status = ? WHERE id = ?", (status, app_id))
+            if cur.rowcount == 0:
+                return None
+            if log_lines:
+                conn.executemany(
+                    "INSERT INTO logs (app_id, line, created_at) VALUES (?, ?, ?)",
+                    [(app_id, f"[{now}] {line}", now) for line in log_lines],
+                )
+            row = conn.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()
+            return self._app_row(conn, row)
+
     def delete_env_var(self, app_id: str, key: str) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM apps WHERE id = ?", (app_id,)).fetchone()

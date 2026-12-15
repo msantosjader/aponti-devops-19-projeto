@@ -71,6 +71,14 @@ def test_server_app_deploy_and_rollback_flow(monkeypatch):
         "app.api.v1.endpoints.apps.rollback_on_vps",
         lambda **kwargs: {"ok": True, "logs": ["rollback ok"]},
     )
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.apps.stop_container_on_vps",
+        lambda **kwargs: {"ok": True, "logs": ["stopped"]},
+    )
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.apps.remove_container_on_vps",
+        lambda **kwargs: {"ok": True, "logs": []},
+    )
     server_res = client.post(
         "/api/v1/servers",
         json={
@@ -124,6 +132,10 @@ def test_server_app_deploy_and_rollback_flow(monkeypatch):
     logs = client.get(f"/api/v1/apps/{app_data['id']}/logs")
     assert logs.status_code == 200
     assert len(logs.json()["lines"]) >= 3
+
+    stopped = client.post(f"/api/v1/apps/{app_data['id']}/stop")
+    assert stopped.status_code == 200
+    assert stopped.json()["status"] == "stopped"
 
 
 def test_github_connect_list_and_prepare_pr(monkeypatch):
@@ -290,6 +302,10 @@ def test_encryption_at_rest_and_delete_endpoints(tmp_path, monkeypatch):
     from cryptography.fernet import Fernet
 
     monkeypatch.setenv("TRILHO_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.apps.remove_container_on_vps",
+        lambda **kwargs: {"ok": True, "logs": []},
+    )
     temp_server = client.post(
         "/api/v1/servers",
         json={

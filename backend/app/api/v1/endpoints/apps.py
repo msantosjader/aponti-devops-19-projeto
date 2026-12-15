@@ -10,7 +10,13 @@ from app.api.v1.schemas import (
     WebhookTokenResponse,
 )
 from app.services.cookbooks import get_cookbook
-from app.services.ssh import deploy_build_on_vps, fetch_container_logs, rollback_on_vps
+from app.services.ssh import (
+    deploy_build_on_vps,
+    fetch_container_logs,
+    remove_container_on_vps,
+    rollback_on_vps,
+    stop_container_on_vps,
+)
 from app.services.store import store
 
 router = APIRouter(tags=["Aplicações"])
@@ -50,11 +56,48 @@ async def get_app(app_id: str):
     return app
 
 
+@router.post("/apps/{app_id}/stop", response_model=AppResponse)
+async def stop_app(app_id: str):
+    """Para o container da aplicação na VPS via SSH."""
+    app = store.get_app(app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    server = store.get_server_with_key(app["server_id"])
+    if server is None:
+        raise HTTPException(status_code=404, detail="Servidor destino não encontrado.")
+
+    result = stop_container_on_vps(
+        host=server["host"],
+        port=server["port"],
+        ssh_user=server["ssh_user"],
+        ssh_key=server["ssh_key"],
+        app_name=app["name"],
+    )
+    status = "stopped" if result["ok"] else "failed"
+    updated = store.update_app_status(
+        app_id,
+        status,
+        log_lines=[f"STOP -> {status}", *list(result["logs"])],
+    )
+    return updated
+
+
 @router.delete("/apps/{app_id}", status_code=204)
 async def delete_app(app_id: str):
-    """Remove uma aplicação e seus deploys/logs/variáveis associados."""
-    if not store.delete_app(app_id):
+    """Tenta remover o container na VPS e apaga a aplicação do banco local."""
+    app = store.get_app(app_id)
+    if app is None:
         raise HTTPException(status_code=404, detail="Aplicação não encontrada.")
+    server = store.get_server_with_key(app["server_id"])
+    if server is not None:
+        remove_container_on_vps(
+            host=server["host"],
+            port=server["port"],
+            ssh_user=server["ssh_user"],
+            ssh_key=server["ssh_key"],
+            app_name=app["name"],
+        )
+    store.delete_app(app_id)
 
 
 @router.put("/apps/{app_id}/env", response_model=AppResponse)

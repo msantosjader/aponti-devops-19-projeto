@@ -171,7 +171,7 @@ function makeId(prefix) {
 
 function StatusBadge({ status }) {
   const isOk = status === 'healthy' || status === 'simulated_ok' || status === 'online';
-  const isErr = status === 'offline' || status === 'failed';
+  const isErr = status === 'offline' || status === 'failed' || status === 'stopped';
   const cls = isOk ? 'badge-ok' : isErr ? 'badge-err' : '';
   return <span className={`badge ${cls}`}>{status}</span>;
 }
@@ -559,7 +559,7 @@ function App() {
   const handleDeleteApp = (appItem) => {
     askConfirm({
       title: 'Remover aplicação',
-      message: `Remover "${appItem.name}" junto com histórico de deploys, logs e variáveis?`,
+      message: `Remover o container de "${appItem.name}" na VPS e apagar histórico, logs e variáveis?`,
       confirmLabel: 'Remover',
       danger: true,
       action: async () => {
@@ -668,6 +668,36 @@ function App() {
           await loadAll();
           await loadAppDetails(selectedAppId);
           showOk(`Rollback concluído para "${deployment.image_tag}".`);
+        } catch (err) {
+          showError(err);
+        }
+      },
+    });
+  };
+
+  const handleStopApp = (appItem) => {
+    askConfirm({
+      title: 'Parar aplicação',
+      message: `Parar o container "${appItem.name}" na VPS agora?`,
+      confirmLabel: 'Parar',
+      danger: true,
+      action: async () => {
+        if (demoMode) {
+          setApps((prev) =>
+            prev.map((item) => (item.id === appItem.id ? { ...item, status: 'stopped' } : item))
+          );
+          showOk(`Container "${appItem.name}" parado (modo demo).`);
+          return;
+        }
+        try {
+          const updated = await api.stopApp(appItem.id);
+          await loadAll();
+          await loadAppDetails(appItem.id);
+          if (updated.status === 'stopped') {
+            showOk(`Container "${appItem.name}" parado.`);
+          } else {
+            pushToast('error', `Falha ao parar "${appItem.name}" — veja os logs.`);
+          }
         } catch (err) {
           showError(err);
         }
@@ -1599,6 +1629,13 @@ function App() {
                   <button className="btn btn-primary" type="submit" disabled={deploying}>
                     {deploying && <span className="spinner" />}
                     {deploying ? 'Buildando na VPS...' : 'Disparar deploy'}
+                  </button>
+                  <button
+                    className="btn btn-danger-ghost"
+                    type="button"
+                    onClick={() => handleStopApp(selectedApp)}
+                  >
+                    Parar
                   </button>
                   <button
                     className="btn"

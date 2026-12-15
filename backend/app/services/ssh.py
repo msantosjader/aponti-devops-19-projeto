@@ -163,6 +163,9 @@ def deploy_build_on_vps(
             f"-p {app_port}:{app_port} --env-file {shlex.quote(app_dir)}/.env.trilho "
             '"$IMAGE"',
             "sleep 2",
+            f'STATE=$(docker inspect --format "{{{{.State.Running}}}} {{{{.State.Restarting}}}}" '
+            f"{shlex.quote(app_name)} 2>/dev/null || echo 'false false')",
+            'echo "TRILHO_STATE=$STATE"',
             f"docker ps --filter name=^{app_name}$ --format '{{{{.Status}}}}'",
             f"docker logs --tail 25 {shlex.quote(app_name)} 2>&1 || true",
         ]
@@ -178,12 +181,14 @@ def deploy_build_on_vps(
     )
     combined = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
     resolved_tag = image_tag or "latest"
+    container_ok = code == 0
     for line in combined:
         if line.startswith("TRILHO_TAG="):
             resolved_tag = line.removeprefix("TRILHO_TAG=").strip()
-            break
+        elif line.startswith("TRILHO_STATE="):
+            container_ok = line.removeprefix("TRILHO_STATE=").strip() == "true false"
     return {
-        "ok": code == 0,
+        "ok": code == 0 and container_ok,
         "tag": resolved_tag,
         "logs": combined[-40:],
     }
@@ -216,6 +221,9 @@ def rollback_on_vps(
             f"docker run -d --name {shlex.quote(app_name)} --restart unless-stopped "
             f"-p {app_port}:{app_port} $ENV_FLAG {shlex.quote(image)}",
             "sleep 2",
+            f'STATE=$(docker inspect --format "{{{{.State.Running}}}} {{{{.State.Restarting}}}}" '
+            f"{shlex.quote(app_name)} 2>/dev/null || echo 'false false')",
+            'echo "TRILHO_STATE=$STATE"',
             f"docker logs --tail 25 {shlex.quote(app_name)} 2>&1 || true",
         ]
     )
@@ -228,7 +236,57 @@ def rollback_on_vps(
         timeout=60,
     )
     combined = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
-    return {"ok": code == 0, "logs": combined[-40:]}
+    container_ok = code == 0
+    for line in combined:
+        if line.startswith("TRILHO_STATE="):
+            container_ok = line.removeprefix("TRILHO_STATE=").strip() == "true false"
+    return {"ok": code == 0 and container_ok, "logs": combined[-40:]}
+
+
+def stop_container_on_vps(
+    *,
+    host: str,
+    port: int,
+    ssh_user: str,
+    ssh_key: str,
+    app_name: str,
+) -> dict[str, object]:
+    """Para o container da aplicação na VPS via SSH."""
+    if not _SAFE_NAME_RE.match(app_name):
+        return {"ok": False, "logs": ["Nome de app inválido."]}
+    code, out, err = _run_ssh(
+        host=host,
+        port=port,
+        ssh_user=ssh_user,
+        ssh_key=ssh_key,
+        remote_cmd=f"docker stop {shlex.quote(app_name)} 2>&1",
+        timeout=30,
+    )
+    lines = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
+    return {"ok": code == 0, "logs": lines or ["Container parado."]}
+
+
+def remove_container_on_vps(
+    *,
+    host: str,
+    port: int,
+    ssh_user: str,
+    ssh_key: str,
+    app_name: str,
+) -> dict[str, object]:
+    """Remove o container da aplicação na VPS (best-effort)."""
+    if not _SAFE_NAME_RE.match(app_name):
+        return {"ok": False, "logs": ["Nome de app inválido."]}
+    code, out, err = _run_ssh(
+        host=host,
+        port=port,
+        ssh_user=ssh_user,
+        ssh_key=ssh_key,
+        remote_cmd=f"docker rm -f {shlex.quote(app_name)} >/dev/null 2>&1 || true",
+        timeout=30,
+    )
+    lines = [line for line in (out + ("\n" + err if err else "")).splitlines() if line.strip()]
+    return {"ok": code == 0, "logs": lines}
 
 
 def fetch_container_logs(

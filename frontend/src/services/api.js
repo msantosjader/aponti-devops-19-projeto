@@ -65,6 +65,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ image_tag: imageTag }),
     }),
+  stopApp: (appId) => request(`/api/v1/apps/${appId}/stop`, { method: 'POST' }),
   listDeployments: (appId) => request(`/api/v1/apps/${appId}/deployments`),
   rollbackDeployment: (deploymentId) =>
     request(`/api/v1/deployments/${deploymentId}/rollback`, { method: 'POST' }),
