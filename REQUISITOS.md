@@ -39,7 +39,7 @@ Para atacar o problema em 4 frentes paralelas com entregas incrementais:
 **Foco:** API REST, integração GitHub e execução de deploy/rollback nas VPS.
 
 - **Tarefas:**
-  - Implementar modelos e persistência (`users`, `servers`, `apps`, `env_vars`, `deployments`, `audit_logs`) em SQLite/PostgreSQL respeitando a Clean Architecture (`back-end/app/`).
+  - Implementar modelos e persistência (`users`, `servers`, `apps`, `env_vars`, `deployments`, `audit_logs`) em SQLite/PostgreSQL respeitando a Clean Architecture (`backend/app/`).
   - Implementar autenticação **GitHub OAuth** (JWT da plataforma) e integração com **GitHub REST API** (listar repositórios, branches e commits/tags).
   - Criar o executor SSH/Docker assíncrono (`asyncssh` ou `paramiko`) para testar conexão na VPS, injetar `.env`, puxar/buildar imagem taggeada, subir container, checar *health check* e capturar logs.
   - Implementar endpoint de **rollback** reutilizando a tag/imagem anterior registrada no histórico.
@@ -60,7 +60,7 @@ Para atacar o problema em 4 frentes paralelas com entregas incrementais:
 **Foco:** Painel técnico para operação sem acesso direto à VPS.
 
 - **Tarefas:**
-  - Migrar o projeto `front-end/` de JavaScript para TypeScript (`tsconfig`, `.tsx`).
+  - Migrar o projeto `frontend/` de JavaScript para TypeScript (`tsconfig`, `.tsx`).
   - Construir fluxo de **Login com GitHub**, cadastro/status de **Múltiplas VPS** (com botão de teste de conexão) e cadastro de **Apps/Ambientes** (selecionando repo/branch da API).
   - Construir tela de **Variáveis de Ambiente** (valores mascarados) e painel de **Deploys** com botões de **Deploy**, **Rollback em 1 clique** e visualizador de **Logs**.
   - **Entrega:** Interface conectada aos endpoints reais do FastAPI com feedback de carregamento e status em tempo real.
@@ -71,7 +71,7 @@ Para atacar o problema em 4 frentes paralelas com entregas incrementais:
 
 - **Tarefas:**
   - Implementar cifragem em repouso para chaves SSH, tokens e variáveis de ambiente no backend.
-  - Manter e refinar as esteiras de CI/DevSecOps (`.github/workflows/`): `ruff`, `pytest`, `bandit`, `pip-audit`, `gitleaks`, SAST/DAST e build Docker (`front-end` e `back-end`).
+  - Manter e refinar as esteiras de CI/DevSecOps (`.github/workflows/`): `ruff`, `pytest`, `bandit`, `pip-audit`, `gitleaks`, SAST/DAST e build Docker (`frontend` e `backend`).
   - Criar testes de integração dos fluxos críticos (cadastro de VPS, criação de app, deploy e rollback com mock de SSH).
   - **Entrega:** Pipeline 100% verde, segredos protegidos e cobertura de testes dos fluxos críticos.
 

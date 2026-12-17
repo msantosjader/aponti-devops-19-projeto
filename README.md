@@ -41,7 +41,7 @@ O objetivo é permitir que usuários solicitem operações de infraestrutura por
 
 - Vite: `8.4.0` — versão observada na execução local.
 - Node.js: versão definida pelo arquivo `.nvmrc`.
-- React: versão declarada em `front-end/package.json`.
+- React: versão declarada em `frontend/package.json`.
 - npm: versão instalada no ambiente de desenvolvimento.
 
 Para consultar as versões exatas instaladas:
@@ -50,7 +50,7 @@ Para consultar as versões exatas instaladas:
 node --version
 npm --version
 
-cd front-end
+cd frontend
 
 npm list react react-dom vite typescript
 ```
@@ -78,7 +78,7 @@ O backend ainda não foi inicializado nesta etapa do monorepo.
 ```text
 aponti-devops-19-projeto/
 │
-├── front-end/
+├── frontend/
 │   ├── public/
 │   │   └── favicon.svg
 │   │
@@ -106,7 +106,7 @@ aponti-devops-19-projeto/
 │   ├── package.json
 │   └── vite.config.js
 │
-├── back-end/
+├── backend/
 │   └── (estrutura a ser implementada)
 │
 ├── .github/
@@ -211,7 +211,7 @@ Esse comando instalará as dependências declaradas no `package.json` da raiz.
 Entre na pasta:
 
 ```bash
-cd front-end
+cd frontend
 ```
 
 Instale as dependências:
@@ -257,7 +257,7 @@ O backend será configurado independentemente do frontend.
 Entre na pasta:
 
 ```bash
-cd ~/aponti-devops-19-projeto/back-end
+cd ~/aponti-devops-19-projeto/backend
 ```
 
 Crie o ambiente virtual:
@@ -301,7 +301,7 @@ Utilize dois terminais independentes.
 **Terminal 1 — Frontend**
 
 ```bash
-cd ~/aponti-devops-19-projeto/front-end
+cd ~/aponti-devops-19-projeto/frontend
 
 npm run dev
 ```
@@ -309,7 +309,7 @@ npm run dev
 **Terminal 2 — Backend**
 
 ```bash
-cd ~/aponti-devops-19-projeto/back-end
+cd ~/aponti-devops-19-projeto/backend
 
 source .venv/bin/activate
 
@@ -512,7 +512,7 @@ O frontend possui um `Dockerfile` e um `.dockerignore` para preparar a construç
 Entre na pasta:
 
 ```bash
-cd front-end
+cd frontend
 ```
 
 Construir a imagem:
@@ -555,7 +555,7 @@ npm run lint
 Resultado observado:
 
 ```text
-> front-end@0.0.0 lint
+> frontend@0.0.0 lint
 > eslint .
 ```
 

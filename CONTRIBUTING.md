@@ -59,7 +59,7 @@ O nosso pre-commit hook (Husky) já roda o básico, mas rode os testes completos
 ### No Backend (Python / FastAPI)
 
 ```bash
-cd back-end
+cd backend
 uv sync
 uv run ruff check .
 uv run ruff format --check .
@@ -69,7 +69,7 @@ uv run pytest tests/ -v
 ### No Frontend (React / Vite)
 
 ```bash
-cd front-end
+cd frontend
 npm run lint
 npm run build
 ```

@@ -1,4 +1,4 @@
-# Aponti DevOps — Back-end
+# Aponti DevOps — Backend
 
 API responsável por receber os comandos em linguagem natural, processar via Amazon Bedrock e orquestrar o provisionamento de VPS ou AWS via Terraform.
 
@@ -21,7 +21,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 source $HOME/.local/bin/env
 
 # 2. Entrar na pasta
-cd back-end
+cd backend
 
 # 3. Sincronizar dependências (cria o .venv e instala tudo exatamente como no uv.lock)
 uv sync --locked

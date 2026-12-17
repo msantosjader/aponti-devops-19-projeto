@@ -8,7 +8,7 @@ Proposto (aguardando revisão do time no PR)
 
 ## Contexto
 
-O esqueleto inicial do backend (`back-end/app/`) tinha estruturas duplicadas:
+O esqueleto inicial do backend (`backend/app/`) tinha estruturas duplicadas:
 
 - a rota de provisionamento estava em `app/api/routes_provision.py`, enquanto
   `app/api/v1/endpoints/` existia vazia;
