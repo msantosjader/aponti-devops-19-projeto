@@ -1,0 +1,299 @@
+<mxfile host="app.diagrams.net" agent="Aponti" version="24.0.0">
+  <diagram id="fase1" name="Fase 1 - MVP Modo Blocos">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1750" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="titulo" value="Aponti - Fase 1 (MVP Modo Blocos): fluxo de dados, fronteiras de confiança e ameaças" style="text;html=1;fontSize=20;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="30" width="1300" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="bInternet" value="Internet (não confiável)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="40" y="100" width="260" height="420" as="geometry"/>
+        </mxCell>
+        <mxCell id="bVercel" value="Vercel (front hospedado)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="340" y="100" width="280" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="bHost" value="Host do back-end (onde roda: pergunta A4 em aberto)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="660" y="100" width="440" height="420" as="geometry"/>
+        </mxCell>
+        <mxCell id="bGitHub" value="GitHub (repositório + Actions)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="100" width="460" height="290" as="geometry"/>
+        </mxCell>
+        <mxCell id="bDev" value="Máquina do dev - Debian 13 (KVM/libvirt)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="420" width="460" height="350" as="geometry"/>
+        </mxCell>
+        <mxCell id="bVM" value="VM local - rede NAT isolada" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=4 4;fillColor=none;strokeColor=#d79b00;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="470" width="420" height="280" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="cliente" value="Cliente" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" vertex="1" parent="1">
+          <mxGeometry x="150" y="180" width="40" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="front" value="&lt;b&gt;Front-end React&lt;/b&gt;&lt;br&gt;Modo Blocos&lt;br&gt;(escolhe máquina + componentes)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="370" y="160" width="220" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="api" value="&lt;b&gt;API FastAPI&lt;/b&gt;&lt;br&gt;/catalog · /specs · /deployments&lt;br&gt;CORS restrito · Request-ID" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="690" y="150" width="380" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="dominio" value="&lt;b&gt;Domínio&lt;/b&gt;&lt;br&gt;Especificação + Catálogo&lt;br&gt;(imutável, validada)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="690" y="270" width="180" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="pipeline" value="&lt;b&gt;Porta DeployPipeline&lt;/b&gt;&lt;br&gt;adaptador GitHub Actions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="890" y="270" width="180" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="db" value="&lt;b&gt;Specs + Auditoria&lt;/b&gt;&lt;br&gt;quem, o quê, quando" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="690" y="390" width="180" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="segredo" value="&lt;b&gt;Segredo&lt;/b&gt;&lt;br&gt;token GitHub fine-grained&lt;br&gt;(só actions:write, via .env)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="890" y="390" width="180" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="workflow" value="&lt;b&gt;deploy.yml&lt;/b&gt;&lt;br&gt;workflow_dispatch&lt;br&gt;ações pré-definidas" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1170" y="150" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="env" value="&lt;b&gt;Environment vm-local&lt;/b&gt;&lt;br&gt;aprovação obrigatória" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="150" width="190" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="fila" value="&lt;b&gt;Fila de jobs do GitHub Actions&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1170" y="280" width="410" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="jader" value="Jader (aprovador)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" vertex="1" parent="1">
+          <mxGeometry x="1640" y="150" width="40" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="runner" value="&lt;b&gt;Runner self-hosted&lt;/b&gt;&lt;br&gt;efêmero, usuário sem sudo" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="520" width="170" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="nginx" value="&lt;b&gt;Nginx&lt;/b&gt;&lt;br&gt;reverse proxy" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="520" width="170" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="app" value="&lt;b&gt;App do cliente&lt;/b&gt;&lt;br&gt;Python 3.13 (exemplo)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="640" width="170" height="90" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="e1" value="1. monta os blocos (HTTPS)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cliente" target="front">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e2" value="2. POST /specs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="front" target="api">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e3" value="3. valida" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.25;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="api" target="dominio">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e4" value="4. grava spec + auditoria" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="dominio" target="db">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e5" value="5. POST /deployments" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="api" target="pipeline">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e6" value="6. dispara (só IDs validados)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="pipeline" target="workflow">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e7" value="7. aguarda aprovação" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="workflow" target="env">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e8" value="aprova" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="jader" target="env">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e9" value="8. busca o job (HTTPS de saída)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.5;exitY=0;entryX=0.15;entryY=1;" edge="1" parent="1" source="runner" target="fila">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e10" value="9. configura" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="runner" target="nginx">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e11" value="proxy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="nginx" target="app">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e12" value="usa" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;dashed=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="segredo" target="pipeline">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="t1" value="T1" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="624" y="235" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="t2" value="T2" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1102" y="250" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="t3" value="T3" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1200" y="625" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="t4" value="T4" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1050" y="470" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="t5" value="T5" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1050" y="128" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="t6" value="T6" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="672" y="470" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="t7" value="T7" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1540" y="452" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="t8" value="T8" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1545" y="700" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="t9" value="T9" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="572" y="140" width="36" height="36" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="legenda" value="&lt;b&gt;Ameaças (STRIDE) - ponto de partida para a revisão do time&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;b&gt;T1 Spoofing&lt;/b&gt;: API sem autenticação, qualquer pessoa cria specs e deploys. Mitigação: autenticação + rate limit por cliente.&lt;br&gt;&lt;b&gt;T2 Tampering&lt;/b&gt;: dados da spec viram inputs do workflow; se usados direto num run:, viram injeção de comando. Mitigação: só IDs do catálogo, inputs via env:, zizmor no CI.&lt;br&gt;&lt;b&gt;T3 Elevation of privilege&lt;/b&gt;: runner self-hosted em repo público executa código de PR de fork. Mitigação: deploy só por workflow_dispatch/push na main, Environment com aprovação, runner efêmero sem sudo.&lt;br&gt;&lt;b&gt;T4 Information disclosure&lt;/b&gt;: vazamento do token do GitHub permite disparar workflows. Mitigação: token fine-grained com escopo mínimo, fora do repo, com rotação.&lt;br&gt;&lt;b&gt;T5 Denial of service / FinOps&lt;/b&gt;: deploys em massa esgotam a VM e os minutos de Actions. Mitigação: rate limit, cota por cliente, concurrency no workflow.&lt;br&gt;&lt;b&gt;T6 Repudiation&lt;/b&gt;: sem registro, ninguém sabe quem implantou o quê. Mitigação: auditoria com Request-ID e link do run do GitHub.&lt;br&gt;&lt;b&gt;T7 Movimento lateral&lt;/b&gt;: VM em rede bridge alcança a rede de casa e o host. Mitigação: rede NAT do libvirt, firewall (nftables), sem pastas compartilhadas com o host.&lt;br&gt;&lt;b&gt;T8 Supply chain&lt;/b&gt;: dependências e imagens da app implantada. Mitigação: versões fixas no catálogo, auditoria de dependências no pipeline.&lt;br&gt;&lt;b&gt;T9 CSRF / CORS&lt;/b&gt;: outro site chama a API em nome do cliente. Mitigação: CORS só com a origem do Vercel, token no header (não em cookie)." style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="800" width="1560" height="250" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <diagram id="fase2" name="Fase 2 - Agente de IA">
+    <mxGraphModel dx="1600" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1750" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="p2-titulo" value="Aponti - Fase 2 (Agente de IA): o mesmo núcleo, com um segundo adaptador de entrada" style="text;html=1;fontSize=20;fontStyle=1;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="40" y="30" width="1300" height="40" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="p2-bInternet" value="Internet (não confiável)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="40" y="100" width="260" height="420" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-bVercel" value="Vercel (front hospedado)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="340" y="100" width="280" height="220" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-bAWS" value="AWS (Bedrock)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="340" y="360" width="280" height="260" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-bHost" value="Host do back-end (onde roda: pergunta A4 em aberto)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="660" y="100" width="440" height="530" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-bGitHub" value="GitHub (repositório + Actions)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="100" width="460" height="290" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-bDev" value="Máquina do dev - Debian 13 (KVM/libvirt)" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=8 4;fillColor=none;strokeColor=#b85450;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1140" y="420" width="460" height="350" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-bVM" value="VM local - rede NAT isolada" style="rounded=1;arcSize=3;whiteSpace=wrap;html=1;dashed=1;dashPattern=4 4;fillColor=none;strokeColor=#d79b00;strokeWidth=2;verticalAlign=top;align=left;spacingLeft=10;spacingTop=4;fontStyle=1;fontColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1160" y="470" width="420" height="280" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="p2-cliente" value="Cliente" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" vertex="1" parent="1">
+          <mxGeometry x="150" y="180" width="40" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-front" value="&lt;b&gt;Front-end React&lt;/b&gt;&lt;br&gt;Modo Blocos + Chat&lt;br&gt;(cliente confirma a spec proposta)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="370" y="160" width="220" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-api" value="&lt;b&gt;API FastAPI&lt;/b&gt;&lt;br&gt;/catalog · /specs · /deployments · /chat&lt;br&gt;CORS restrito · Request-ID" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="690" y="150" width="380" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-dominio" value="&lt;b&gt;Domínio&lt;/b&gt;&lt;br&gt;Especificação + Catálogo&lt;br&gt;(imutável, validada)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="690" y="270" width="180" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-pipeline" value="&lt;b&gt;Porta DeployPipeline&lt;/b&gt;&lt;br&gt;adaptador GitHub Actions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="890" y="270" width="180" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-db" value="&lt;b&gt;Specs + Auditoria&lt;/b&gt;&lt;br&gt;inclui o texto do chat e a spec proposta" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="690" y="390" width="180" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-segredo" value="&lt;b&gt;Segredos&lt;/b&gt;&lt;br&gt;token GitHub + chaves IAM&lt;br&gt;(via .env, fora do repo)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="890" y="390" width="180" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-agente" value="&lt;b&gt;Adaptador Agente&lt;/b&gt; (porta ExtratorDeEspecificacao)&lt;br&gt;saída JSON passa pela MESMA validação do domínio" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="690" y="520" width="380" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-bedrock" value="&lt;b&gt;Amazon Bedrock&lt;/b&gt;&lt;br&gt;modelo pequeno, max_tokens fixo" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="370" y="410" width="220" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-iam" value="&lt;b&gt;Usuário IAM&lt;/b&gt;&lt;br&gt;só bedrock:InvokeModel + AWS Budget" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="370" y="535" width="220" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-workflow" value="&lt;b&gt;deploy.yml&lt;/b&gt;&lt;br&gt;workflow_dispatch&lt;br&gt;ações pré-definidas" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1170" y="150" width="200" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-env" value="&lt;b&gt;Environment vm-local&lt;/b&gt;&lt;br&gt;aprovação obrigatória" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="150" width="190" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-fila" value="&lt;b&gt;Fila de jobs do GitHub Actions&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="1170" y="280" width="410" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-jader" value="Jader (aprovador)" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;" vertex="1" parent="1">
+          <mxGeometry x="1640" y="150" width="40" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-runner" value="&lt;b&gt;Runner self-hosted&lt;/b&gt;&lt;br&gt;efêmero, usuário sem sudo" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1190" y="520" width="170" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-nginx" value="&lt;b&gt;Nginx&lt;/b&gt;&lt;br&gt;reverse proxy" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="520" width="170" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-app" value="&lt;b&gt;App do cliente&lt;/b&gt;&lt;br&gt;Python 3.13 (exemplo)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="640" width="170" height="90" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="p2-nota" value="&lt;b&gt;Proposital:&lt;/b&gt; NÃO existe seta Agente → Pipeline. A IA só PROPÕE a spec; o deploy só acontece quando o cliente confirma no front e o pedido passa por /deployments, igual ao Modo Blocos (OWASP LLM06, Excessive Agency)." style="shape=note;whiteSpace=wrap;html=1;size=14;fillColor=#fff2cc;strokeColor=#d6b656;align=left;spacingLeft=8;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="660" y="650" width="440" height="90" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="p2-e1" value="1. monta blocos ou conversa (HTTPS)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-cliente" target="p2-front">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e2" value="2. POST /chat ou /specs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-front" target="p2-api">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e3" value="3. interpreta o texto" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="p2-api" target="p2-agente">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e4" value="4. InvokeModel → JSON proposto" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;startArrow=block;startFill=1;fontSize=11;labelBackgroundColor=#ffffff;exitX=0;exitY=0.25;entryX=1;entryY=0.5;" edge="1" parent="1" source="p2-agente" target="p2-bedrock">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e5" value="5. valida (mesmas regras do Modo Blocos)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;exitX=0;exitY=0.75;entryX=0;entryY=0.5;" edge="1" parent="1" source="p2-agente" target="p2-dominio">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e6" value="autentica" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;dashed=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-iam" target="p2-bedrock">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e7" value="6. grava + audita" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-dominio" target="p2-db">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e8" value="7. após confirmação: POST /deployments" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.85;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="p2-api" target="p2-pipeline">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e9" value="8. dispara (só IDs validados)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-pipeline" target="p2-workflow">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e10" value="aguarda aprovação" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-workflow" target="p2-env">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e11" value="aprova" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-jader" target="p2-env">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e12" value="busca o job (HTTPS de saída)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;exitX=0.5;exitY=0;entryX=0.15;entryY=1;" edge="1" parent="1" source="p2-runner" target="p2-fila">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e13" value="configura" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-runner" target="p2-nginx">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-e14" value="proxy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="p2-nginx" target="p2-app">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="p2-t10" value="T10" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="624" y="235" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-t11" value="T11" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="1050" y="500" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-t12" value="T12" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="572" y="590" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-t13" value="T13" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="572" y="392" width="36" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-t14" value="T14" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1;fontColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="624" y="455" width="36" height="36" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="p2-legenda" value="&lt;b&gt;Ameaças novas da Fase 2&lt;/b&gt; (T1 a T9 da Fase 1 continuam valendo)&lt;br&gt;&lt;br&gt;&lt;b&gt;T10 Prompt injection (OWASP LLM01)&lt;/b&gt;: o texto do cliente manipula a IA para propor algo fora do permitido. Mitigação: a saída da IA passa pelo mesmo domínio do Modo Blocos (catálogo fechado), e o cliente confirma antes do deploy.&lt;br&gt;&lt;b&gt;T11 Excessive agency (OWASP LLM06)&lt;/b&gt;: o agente ganha poder de disparar deploys ou rodar comandos. Mitigação: o agente não tem ferramenta de execução; só devolve uma spec. Ver a nota amarela.&lt;br&gt;&lt;b&gt;T12 Credenciais AWS fora da AWS&lt;/b&gt;: chaves IAM de longa duração no host do back-end. Mitigação: política só com bedrock:InvokeModel no modelo escolhido, chaves no .env do host, rotação; depois, IAM Roles Anywhere.&lt;br&gt;&lt;b&gt;T13 Denial of wallet&lt;/b&gt;: spam no chat consome tokens e créditos. Mitigação: max_tokens, rate limit por cliente, AWS Budget com alerta.&lt;br&gt;&lt;b&gt;T14 Dados sensíveis enviados ao modelo&lt;/b&gt;: o cliente cola senhas ou chaves no chat. Mitigação: aviso na interface, filtro de segredos antes de chamar o Bedrock, logs com redação." style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=10;spacingTop=6;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="40" y="800" width="1560" height="200" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
