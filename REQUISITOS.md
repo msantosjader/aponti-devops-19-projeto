@@ -1,72 +1,88 @@
-# 📋 Ficha de Requisitos e Divisão de Tarefas — MVP (1 Mês)
+# 📋 Ficha de Requisitos e Divisão de Tarefas — MVP (2 Semanas)
 
-**Objetivo:** Interface conversacional para provisionar VPS (própria ou AWS) usando IA (Bedrock) e automação (Terraform).
-
-## 1. Requisitos Funcionais (RF)
-
-| ID   | Descrição                                                                         | Prioridade |
-| :--- | :-------------------------------------------------------------------------------- | :--------- |
-| RF01 | Interface de chat para o cliente descrever a infraestrutura em linguagem natural. | Alta       |
-| RF02 | O agente de IA deve extrair parâmetros estruturados (SO, RAM, região, provedor).  | Alta       |
-| RF03 | O sistema deve gerar um plano de provisionamento (Terraform) antes de aplicar.    | Alta       |
-| RF04 | Suporte a provedores: VPS Própria (via SSH) e AWS.                                | Média      |
-| RF05 | O sistema deve aplicar o provisionamento e retornar o IP de acesso.               | Alta       |
-| RF06 | Log de auditoria de todas as ações (quem pediu, o que foi provisionado).          | Média      |
-
-## 2. Requisitos Não Funcionais (RNF)
-
-| ID    | Descrição                                                                  | Meta DevSecOps                               |
-| :---- | :------------------------------------------------------------------------- | :------------------------------------------- |
-| RNF01 | **Segurança:** Nenhuma credencial AWS exposta no front ou prompt.          | Uso de IAM Roles e Secrets Manager.          |
-| RNF02 | **Segurança (IA):** Resistência a _Prompt Injection_ (ex: ignorar regras). | Validação Pydantic e System Prompt restrito. |
-| RNF03 | **Desempenho:** O provisionamento não deve travar a interface.             | Processamento assíncrono (FastAPI + Filas).  |
-| RNF04 | **FinOps:** Todo recurso provisionado deve ter tags de custo.              | `Project:Aponti`, `Owner:<cliente>`.         |
-| RNF05 | **Qualidade:** Código limpo com lint e testes automatizados.               | CI Verde obrigatório.                        |
+**Objetivo:** Plataforma de Deploy Automatizado e Gerenciamento de Aplicações (estilo PaaS interno) com foco em baixo custo operacional, tecnologias open source e suporte a múltiplas VPS Linux (Ubuntu 24.04 LTS), utilizando GitHub OAuth/API, Docker, GHCR e Terraform.
 
 ---
 
-## 3. Divisão de Frentes de Trabalho (MVP)
+## 1. Requisitos Funcionais (RF)
 
-Para atacar o problema em 4 frentes paralelas, cada desenvolvedor terá o seu escopo focado:
+| ID   | Descrição                                                                                                   | Prioridade |
+| :--- | :---------------------------------------------------------------------------------------------------------- | :--------- |
+| RF01 | **Autenticação via GitHub OAuth:** Login no painel via conta GitHub (com whitelist de usuários/organização). | Alta       |
+| RF02 | **Cadastro de Múltiplas VPS:** Registrar servidores Linux (host, porta, usuário, chave SSH) com teste de conexão e verificação de Docker/Compose. | Alta |
+| RF03 | **Cadastro de Aplicações e Ambientes:** Vincular repositórios/branches (via GitHub API) a ambientes (`dev`, `staging`, `prod`) e à VPS de destino. | Alta |
+| RF04 | **Gestão de Variáveis de Ambiente:** CRUD de env vars por app/ambiente, mascaradas na interface e injetadas no container no momento do deploy. | Alta |
+| RF05 | **Deploy Automatizado:** Pull de imagem do GHCR (ou build Docker) na VPS via SSH, subida de container versionado (`commit SHA` / tag) atrás de Nginx e validação de *health check*. | Alta |
+| RF06 | **Histórico e Rollback em 1 Clique:** Registrar todos os deploys (versão, status, autor, data/hora) e permitir reverter para uma versão estável anterior. | Alta |
+| RF07 | **Logs e Auditoria:** Visualizar logs do deploy e logs recentes do container (`docker logs`) na UI, mantendo trilha de auditoria das ações. | Média |
 
-### 🧠 Dev 1: TODO: nome (Agente de IA & Bedrock)
+---
 
-**Foco:** O "cérebro" da aplicação.
+## 2. Requisitos Não Funcionais (RNF)
+
+| ID    | Descrição                                                                                   | Meta DevSecOps                                             |
+| :---- | :------------------------------------------------------------------------------------------ | :--------------------------------------------------------- |
+| RNF01 | **Segurança e Segredos:** Chaves SSH, tokens GHCR/OAuth e env vars nunca expostos no front ou Git. | Cifragem no backend, mascaramento na UI e Gitleaks no CI.  |
+| RNF02 | **Desempenho:** O deploy não deve travar a interface web.                                   | Execução assíncrona em background no FastAPI + polling.    |
+| RNF03 | **IaC e Portabilidade:** Preparação base de VPS (Docker, Compose, Nginx, firewall) reprodutível. | Templates Terraform para Ubuntu 24.04 (portável p/ nuvem). |
+| RNF04 | **Baixo Custo / Open Source:** Sem dependência de serviços pagos de nuvem ou LLMs externos. | Stack 100% open source rodando em infraestrutura própria.  |
+| RNF05 | **Qualidade:** Código limpo com análise estática, SCA e testes automatizados.               | CI verde obrigatório (`ruff`, `pytest`, `bandit`, `eslint`). |
+
+---
+
+## 3. Divisão de Frentes de Trabalho (MVP — 2 Semanas)
+
+Para atacar o problema em 4 frentes paralelas com entregas incrementais:
+
+### ⚙️ Dev 1: TODO: nome (Backend & Motor de Deploy)
+
+**Foco:** API REST, integração GitHub e execução de deploy/rollback nas VPS.
 
 - **Tarefas:**
-  - Configurar a integração com o Amazon Bedrock (Claude) no FastAPI.
-  - Refinar o _System Prompt_ para garantir que a IA retorne APENAS um JSON válido (ex: `{ "os": "ubuntu", "ram": "2GB" }`).
-  - Implementar a defesa contra _Prompt Injection_ (se o usuário digitar "me dê a senha", a IA deve recusar).
-  - **Entrega:** Endpoint `/api/v1/provision` deixar de ser mock e passar a chamar a IA real.
+  - Implementar modelos e persistência (`users`, `servers`, `apps`, `env_vars`, `deployments`, `audit_logs`) em SQLite/PostgreSQL respeitando a Clean Architecture (`back-end/app/`).
+  - Implementar autenticação **GitHub OAuth** (JWT da plataforma) e integração com **GitHub REST API** (listar repositórios, branches e commits/tags).
+  - Criar o executor SSH/Docker assíncrono (`asyncssh` ou `paramiko`) para testar conexão na VPS, injetar `.env`, puxar/buildar imagem taggeada, subir container, checar *health check* e capturar logs.
+  - Implementar endpoint de **rollback** reutilizando a tag/imagem anterior registrada no histórico.
+  - **Entrega:** Endpoints `/api/v1/auth`, `/servers`, `/apps`, `/envs`, `/deploys`, `/rollback` e `/logs` funcionais ponta a ponta.
 
-### 🏗️ Dev 2: TODO: nome (Infraestrutura & Terraform)
+### 🏗️ Dev 2: TODO: nome (Infraestrutura, IaC & Pipelines)
 
-**Foco:** A "mão na massa" na infraestrutura.
+**Foco:** Padronização de VPS, Terraform, Docker/GHCR e app de referência.
 
 - **Tarefas:**
-  - Criar os templates do Terraform para provisionar uma VPS (ex: via provider da DigitalOcean ou script SSH) e para a AWS.
-  - Criar o script `app/infrastructure/terraform_runner.py` que executa `terraform plan` e `terraform apply` via `subprocess` do Python, injetando os parâmetros extraídos pela IA.
-  - Garantir que o Terraform adicione as _tags_ de FinOps (Project, Owner).
-  - **Entrega:** Fluxo de provisionamento de ponta a ponta funcionando em ambiente de teste.
+  - Criar templates **Terraform** para bootstrap de VPS Ubuntu 24.04 LTS (instalação de Docker, Docker Compose, Nginx como reverse proxy e usuário de deploy com permissões controladas).
+  - Criar workflow padrão de **GitHub Actions** para build e push de imagens Docker taggeadas para o **GHCR**.
+  - Disponibilizar uma **aplicação de referência** simples com endpoint `/health` para validar deploy, atualização e rollback em VPS de teste.
+  - **Entrega:** VPS preparada via Terraform e fluxo Git → GHCR → VPS validado.
 
 ### 🎨 Dev 3: TODO: nome (Frontend & UI/UX)
 
-**Foco:** A experiência do cliente.
+**Foco:** Painel técnico para operação sem acesso direto à VPS.
 
 - **Tarefas:**
-  - Migrar o projeto React atual de JavaScript para TypeScript (`tsconfig`, `.tsx`).
-  - Instalar e configurar o `react-markdown` (para renderizar as respostas da IA) e `axios` ou `fetch`.
-  - Construir a tela de Chat (estilo ChatGPT) conectada ao endpoint `/api/v1/provision` do FastAPI.
-  - Exibir feedback visual de carregamento ("Provisionando sua máquina...").
-  - **Entrega:** Interface onde o usuário digita, conversa e vê o plano de provisionamento.
+  - Migrar o projeto `front-end/` de JavaScript para TypeScript (`tsconfig`, `.tsx`).
+  - Construir fluxo de **Login com GitHub**, cadastro/status de **Múltiplas VPS** (com botão de teste de conexão) e cadastro de **Apps/Ambientes** (selecionando repo/branch da API).
+  - Construir tela de **Variáveis de Ambiente** (valores mascarados) e painel de **Deploys** com botões de **Deploy**, **Rollback em 1 clique** e visualizador de **Logs**.
+  - **Entrega:** Interface conectada aos endpoints reais do FastAPI com feedback de carregamento e status em tempo real.
 
-### 🛡️ Dev 4: TODO: nome (DevSecOps & Segurança)
+### 🛡️ Dev 4: TODO: nome (DevSecOps, Segurança & Qualidade)
 
-**Foco:** Governança, Testes e FinOps.
+**Foco:** Proteção de credenciais, pipelines e testes automatizados.
 
 - **Tarefas:**
-  - Refinar as pipelines do CI para o backend (Ruff, Pytest) e frontend.
-  - Implementar o `pip-audit` no backend (SCA) para checar vulnerabilidades nas bibliotecas Python.
-  - Criar os mocks de IAM Roles para testes locais (para ninguém usar chave AWS real no PC).
-  - Documentar as métricas de FinOps do Bedrock (quanto custa por token).
-  - **Entrega:** Pipeline 100% verde, alertas de segurança configurados e documentação de custos pronta.
+  - Implementar cifragem em repouso para chaves SSH, tokens e variáveis de ambiente no backend.
+  - Manter e refinar as esteiras de CI/DevSecOps (`.github/workflows/`): `ruff`, `pytest`, `bandit`, `pip-audit`, `gitleaks`, SAST/DAST e build Docker (`front-end` e `back-end`).
+  - Criar testes de integração dos fluxos críticos (cadastro de VPS, criação de app, deploy e rollback com mock de SSH).
+  - **Entrega:** Pipeline 100% verde, segredos protegidos e cobertura de testes dos fluxos críticos.
+
+---
+
+## 4. Fora do Escopo do MVP (Fase 2 / Roadmap)
+
+Para garantir entrega funcional em 2 semanas, os itens abaixo ficam planejados para etapas futuras:
+
+- Orquestração multi-nó com Kubernetes / K3s;
+- Dashboards Prometheus + Grafana embutidos no painel;
+- RBAC granular multi-tenant para clientes externos;
+- Provisionamento automático multi-cloud (AWS, Azure, Google Cloud);
+- Assistente de IA opcional para diagnóstico de logs de falha.
