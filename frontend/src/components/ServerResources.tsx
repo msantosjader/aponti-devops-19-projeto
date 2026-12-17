@@ -1,4 +1,4 @@
-import { Cpu, HardDrive, MemoryStick } from 'lucide-react';
+import { Clock, Cpu, HardDrive, MemoryStick, PackageCheck, RotateCw } from 'lucide-react';
 import type { VpsServer } from '../types/domain';
 
 export function ServerResources({ server }: { server: VpsServer }) {
@@ -62,6 +62,65 @@ export function ServerResources({ server }: { server: VpsServer }) {
             style={{ width: `${diskPct}%`, background: barColor(diskPct) }}
           />
         </div>
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '0.45rem 0.85rem',
+          paddingTop: '0.45rem',
+          borderTop: '1px solid var(--border-subtle)',
+          fontSize: '0.74rem',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        {server.status === 'offline' ? (
+          <span style={{ color: 'var(--danger)' }}>
+            Telemetria indisponível — VPS inacessível via SSH
+          </span>
+        ) : (
+          <>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+              <Clock size={12} color="#38bdf8" />
+              Uptime: <strong className="mono">{server.uptime}</strong>{' '}
+              <span style={{ color: 'var(--text-muted)' }}>({server.lastBootAt})</span>
+            </span>
+
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+              <PackageCheck
+                size={12}
+                color={server.securityUpdates > 0 ? '#f59e0b' : '#10b981'}
+              />
+              {server.pendingUpdates === 0 ? (
+                <span style={{ color: 'var(--success)' }}>Sistema atualizado</span>
+              ) : (
+                <span>
+                  <strong className="mono">{server.pendingUpdates}</strong> atualizações{' '}
+                  {server.securityUpdates > 0 && (
+                    <span style={{ color: 'var(--warning)' }}>
+                      ({server.securityUpdates} segurança)
+                    </span>
+                  )}
+                </span>
+              )}
+            </span>
+
+            {server.rebootRequired && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.25rem',
+                  color: 'var(--warning)',
+                  fontWeight: 600,
+                }}
+              >
+                <RotateCw size={12} /> Reboot pendente
+              </span>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

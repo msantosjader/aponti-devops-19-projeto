@@ -154,6 +154,11 @@ class PlatformService {
       ramTotalGb: 8,
       diskUsedGb: 14,
       diskTotalGb: 80,
+      uptime: '1d 02h 15m',
+      lastBootAt: 'ontem 12:40',
+      pendingUpdates: 0,
+      securityUpdates: 0,
+      rebootRequired: false,
       lastCheckedAt: 'agora',
     };
     this.servers = [server, ...this.servers];
@@ -177,6 +182,8 @@ class PlatformService {
             lastCheckedAt: 'agora',
             cpuUsagePercent: srv.cpuUsagePercent || 15,
             ramUsedGb: srv.ramUsedGb || 1.9,
+            uptime: srv.status === 'offline' ? '0d 00h 04m' : srv.uptime,
+            lastBootAt: srv.status === 'offline' ? 'agora' : srv.lastBootAt,
           }
         : srv,
     );

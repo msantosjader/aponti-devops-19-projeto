@@ -48,6 +48,11 @@ export interface VpsServer {
   ramTotalGb: number;
   diskUsedGb: number;
   diskTotalGb: number;
+  uptime: string;
+  lastBootAt: string;
+  pendingUpdates: number;
+  securityUpdates: number;
+  rebootRequired: boolean;
   lastCheckedAt: string;
 }
 
