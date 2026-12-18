@@ -3,12 +3,12 @@ on:
   push:
     branches: [main, staging, develop, 'develop/**']
     paths:
-      - 'front-end/**'
+      - 'frontend/**'
       - '.github/workflows/sast.yml'
   pull_request:
     branches: [main, staging, develop, 'develop/**']
     paths:
-      - 'front-end/**'
+      - 'frontend/**'
 
 jobs:
   semgrep:
@@ -27,7 +27,7 @@ jobs:
             --config=p/owasp-top-ten \
             --error \
             --sarif --output=semgrep.sarif \
-            front-end/
+            frontend/
 
       - name: Upload SARIF
         if: always()

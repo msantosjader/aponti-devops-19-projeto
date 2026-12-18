@@ -1,13 +1,13 @@
 # 🤝 Guia de Contribuição — Time Aponti
 
-Bem-vindos ao projeto! Para garantirmos a entrega do MVP em 1 mês com qualidade e sem conflitos, sigam rigorosamente as regras abaixo.
+Bem-vindos ao projeto! Para garantirmos a entrega do MVP em 2 semanas com qualidade e sem conflitos, sigam rigorosamente as regras abaixo.
 
 ## 👥 O Time
 
-- **TODO: nome** (DevSecOps / Backend)
-- **TODO: nome** (Agente de IA / Bedrock)
-- **TODO: nome** (Infraestrutura / Terraform)
+- **TODO: nome** (Backend / Motor de Deploy & GitHub API)
+- **TODO: nome** (Infraestrutura / Terraform & Pipelines GHCR)
 - **TODO: nome** (Frontend / UI/UX)
+- **TODO: nome** (DevSecOps / Segurança & Qualidade)
 
 ## 🌿 Fluxo de Trabalho (Git Flow)
 
@@ -32,7 +32,7 @@ O repositório utiliza três branches protegidas:
 
    ```bash
    git checkout -b feature/nome-da-sua-task
-   # Ex: feature/integracao-bedrock
+   # Ex: feature/github-oauth
    ```
 
 3. Faça commits pequenos usando Conventional Commits (ex.: `feat: adiciona endpoint`, `fix: corrige bug`, `chore: atualiza dep`).
@@ -59,7 +59,7 @@ O nosso pre-commit hook (Husky) já roda o básico, mas rode os testes completos
 ### No Backend (Python / FastAPI)
 
 ```bash
-cd back-end
+cd backend
 uv sync
 uv run ruff check .
 uv run ruff format --check .
@@ -69,7 +69,7 @@ uv run pytest tests/ -v
 ### No Frontend (React / Vite)
 
 ```bash
-cd front-end
+cd frontend
 npm run lint
 npm run build
 ```
