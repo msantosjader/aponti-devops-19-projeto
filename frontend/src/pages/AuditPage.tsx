@@ -1,73 +1,147 @@
+import { Download, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { platformService } from '../services/platformService';
-import type { AuditLog } from '../types/domain';
+import type { AuditAction, AuditLog } from '../types/domain';
+import { filterAuditLogs, formatAuditCsv } from '../utils/filters';
+
+const ACTION_LABELS: Record<AuditAction, string> = {
+  deploy: 'Deploy',
+  rollback: 'Rollback',
+  env_update: 'Variáveis Env',
+  server_create: 'Cadastro VPS',
+  server_test: 'Teste SSH',
+  user_create: 'Novo Usuário',
+  user_update: 'Edição Usuário',
+  integration_update: 'Integração GitHub',
+  provision: 'Plano Terraform',
+  login: 'Login Magic Link',
+};
 
 export function AuditPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
-  const [filter, setFilter] = useState<string>('all');
+  const [actionFilter, setActionFilter] = useState<AuditAction | 'all'>('all');
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    void platformService.listAuditLogs().then(setLogs);
+    platformService
+      .listAuditLogs()
+      .then(setLogs)
+      .finally(() => setLoading(false));
   }, []);
 
-  const filtered = filter === 'all' ? logs : logs.filter((l) => l.action === filter);
+  const filtered = filterAuditLogs(logs, { action: actionFilter, query });
+
+  const handleExportCsv = () => {
+    const csv = formatAuditCsv(filtered);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `aponti-auditoria-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <>
-      <div className="page-header">
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="page-title">Trilha de Auditoria (RF07)</h1>
-          <p className="page-desc">
-            Registro imutável de quem executou deploys, rollbacks, alterações de segredos e testes de VPS.
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+            Trilha de Auditoria
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Registro imutável de acessos, alterações de segredos, testes SSH, deploys e rollbacks (RF08).
           </p>
         </div>
 
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          disabled={filtered.length === 0}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-blue-200 bg-[#0d172b] border border-blue-800/70 hover:bg-blue-950/70 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+        >
+          <Download size={14} className="text-blue-400" aria-hidden="true" />
+          <span>Exportar CSV ({filtered.length})</span>
+        </button>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px] max-w-sm">
+          <Search
+            size={15}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filtrar por ator, alvo ou detalhe..."
+            aria-label="Filtrar trilha de auditoria"
+            className="w-full pl-9 pr-3 py-2 text-xs input-dark rounded-lg"
+          />
+        </div>
+
         <select
-          className="select"
-          style={{ width: 220 }}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          value={actionFilter}
+          onChange={(e) => setActionFilter(e.target.value as AuditAction | 'all')}
+          aria-label="Filtrar por tipo de ação"
+          className="px-3 py-2 text-xs input-dark rounded-lg"
         >
           <option value="all">Todas as ações</option>
-          <option value="deploy">Deploy</option>
-          <option value="rollback">Rollback</option>
-          <option value="env_update">Variáveis de Ambiente</option>
-          <option value="server_test">Teste de VPS</option>
-          <option value="server_create">Cadastro de VPS</option>
-          <option value="login">Login GitHub</option>
+          {(Object.keys(ACTION_LABELS) as AuditAction[]).map((key) => (
+            <option key={key} value={key}>
+              {ACTION_LABELS[key]}
+            </option>
+          ))}
         </select>
       </div>
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Quando</th>
-              <th>Ator (GitHub)</th>
-              <th>Ação</th>
-              <th>Alvo</th>
-              <th>Detalhes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((item) => (
-              <tr key={item.id}>
-                <td className="mono" style={{ color: 'var(--text-muted)' }}>
-                  {item.timestamp}
-                </td>
-                <td className="mono">{item.actor}</td>
-                <td>
-                  <span className="badge badge-info mono">{item.action}</span>
-                </td>
-                <td>
-                  <strong>{item.target}</strong>
-                </td>
-                <td style={{ color: 'var(--text-secondary)' }}>{item.details}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
+      {/* Audit Table */}
+      <section className="rounded-xl surface-card overflow-hidden">
+        {loading ? (
+          <div className="h-64 animate-pulse" />
+        ) : filtered.length === 0 ? (
+          <div className="p-10 text-center text-xs text-slate-400">
+            Nenhum evento de auditoria encontrado para os filtros selecionados.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-blue-950/75 bg-[#070d1b] text-[11px] font-medium text-slate-400">
+                  <th className="py-3 px-5">Data / Hora</th>
+                  <th className="py-3 px-4">Ator</th>
+                  <th className="py-3 px-4">Ação</th>
+                  <th className="py-3 px-4">Alvo</th>
+                  <th className="py-3 px-5">Detalhes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-blue-950/50 text-xs">
+                {filtered.map((entry) => (
+                  <tr key={entry.id} className="hover:bg-blue-950/20 transition-colors">
+                    <td className="py-3 px-5 font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                      {entry.timestamp}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-slate-200 whitespace-nowrap">
+                      {entry.actor}
+                    </td>
+                    <td className="py-3 px-4 font-medium text-blue-300 whitespace-nowrap">
+                      {ACTION_LABELS[entry.action] ?? entry.action}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-white whitespace-nowrap">
+                      {entry.target}
+                    </td>
+                    <td className="py-3 px-5 text-slate-300">{entry.details}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

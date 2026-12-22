@@ -1,154 +1,244 @@
-import { CheckCircle2, KeyRound, RefreshCw, Shield } from 'lucide-react';
+import { GitBranch, KeyRound, ShieldAlert } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { StatusIndicator } from '../components/StatusIndicator';
 import { platformService } from '../services/platformService';
-import type { GitHubIntegration } from '../types/domain';
+import type { AuthUser, GitHubIntegration, GitHubRepoOption } from '../types/domain';
+import { canConfigureIntegrations, getRoleLabel } from '../utils/rbac';
 
-export function IntegrationsPage() {
+interface IntegrationsPageProps {
+  user: AuthUser;
+}
+
+export function IntegrationsPage({ user }: IntegrationsPageProps) {
   const [integration, setIntegration] = useState<GitHubIntegration | null>(null);
+  const [repos, setRepos] = useState<GitHubRepoOption[]>([]);
   const [organization, setOrganization] = useState('');
   const [token, setToken] = useState('');
   const [saving, setSaving] = useState(false);
-  const [savedNotice, setSavedNotice] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const isAdmin = canConfigureIntegrations(user.role);
 
   useEffect(() => {
-    let active = true;
-    void platformService.getGitHubIntegration().then((data) => {
-      if (!active) return;
-      setIntegration(data);
-      setOrganization(data.organization);
+    if (!isAdmin) return;
+    Promise.all([
+      platformService.getGitHubIntegration(),
+      platformService.listGitHubRepos(),
+    ]).then(([gh, repoList]) => {
+      setIntegration(gh);
+      setOrganization(gh.organization);
+      setRepos(repoList);
     });
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [isAdmin]);
+
+  if (!isAdmin) {
+    return (
+      <div className="p-8 rounded-xl border border-amber-500/35 bg-amber-950/35 space-y-2 max-w-xl">
+        <div className="flex items-center gap-2 text-amber-300 font-semibold text-sm">
+          <ShieldAlert size={18} aria-hidden="true" />
+          <span>Configuração exclusiva de gestores Admin (RF02)</span>
+        </div>
+        <p className="text-xs text-amber-200/80 leading-relaxed">
+          Seu perfil ({getRoleLabel(user.role)}) não tem permissão para alterar credenciais do
+          GitHub ou GHCR.
+        </p>
+      </div>
+    );
+  }
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
-    if (!organization.trim() || !token.trim()) return;
+    if (!organization.trim()) {
+      setFeedback({ type: 'error', text: 'Informe o nome da organização ou conta GitHub.' });
+      return;
+    }
+    if (!token.trim() || token.trim().length < 12) {
+      setFeedback({
+        type: 'error',
+        text: 'Informe um Personal Access Token (PAT) válido com escopos repo e read:packages.',
+      });
+      return;
+    }
+
     setSaving(true);
-    setSavedNotice(false);
-    const updated = await platformService.saveGitHubIntegration({
-      organization: organization.trim(),
-      token: token.trim(),
-    });
-    setIntegration(updated);
-    setToken('');
-    setSaving(false);
-    setSavedNotice(true);
+    setFeedback(null);
+    try {
+      const updated = await platformService.saveGitHubIntegration({
+        organization,
+        token,
+      });
+      setIntegration(updated);
+      setToken('');
+      const refreshedRepos = await platformService.listGitHubRepos();
+      setRepos(refreshedRepos);
+      setFeedback({
+        type: 'success',
+        text: `Integração com github.com/${updated.organization} validada e PAT cifrado com sucesso.`,
+      });
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Erro ao salvar credencial GitHub.',
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Integrações GitHub &amp; GHCR (Admin)</h1>
-          <p className="page-desc">
-            Configure a chave (PAT / Fine-grained Token) usada pela plataforma para listar
-            repositórios e autenticar pulls no GHCR.
-          </p>
-        </div>
+    <div className="space-y-8">
+      <div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+          Integração GitHub & GHCR
+        </h1>
+        <p className="mt-1 text-sm text-slate-400">
+          Credencial corporativa usada para listar repositórios/branches via GitHub API e autenticar{' '}
+          <code className="font-mono text-xs text-blue-300">docker login ghcr.io</code> nas VPS.
+        </p>
       </div>
 
-      <div className="card-grid">
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-              <div className="brand-icon">
-                <KeyRound size={17} />
-              </div>
-              <div>
-                <div style={{ fontWeight: 700 }}>Conexão GitHub (Organização)</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  Credencial central gerenciada pelo Admin
-                </div>
-              </div>
+      {feedback && (
+        <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`px-4 py-3 rounded-xl border text-sm ${
+            feedback.type === 'error'
+              ? 'border-red-500/40 bg-red-950/40 text-red-200'
+              : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Current Integration Card + Update Form */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <section className="lg:col-span-5 rounded-xl surface-card p-6 space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <KeyRound size={18} className="text-blue-400" aria-hidden="true" />
+              <h2 className="font-display text-base font-semibold text-white">Credencial Ativa</h2>
             </div>
-            <span className="badge badge-success">
-              <CheckCircle2 size={13} />
-              {integration?.status === 'connected' ? 'Conectado' : 'Desconectado'}
-            </span>
+            {integration && <StatusIndicator status={integration.status} compact />}
           </div>
 
           {integration && (
-            <div
-              style={{
-                background: 'var(--bg-canvas)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '0.85rem',
-                display: 'grid',
-                gap: '0.45rem',
-                fontSize: '0.82rem',
-              }}
-            >
+            <dl className="space-y-3 text-xs border-t border-blue-950/75 pt-4">
               <div>
-                <span style={{ color: 'var(--text-muted)' }}>Organização:</span>{' '}
-                <strong className="mono">{integration.organization}</strong>
+                <dt className="text-slate-400">Organização GitHub</dt>
+                <dd className="mt-0.5 font-mono text-sm font-semibold text-white">
+                  {integration.organization}
+                </dd>
               </div>
               <div>
-                <span style={{ color: 'var(--text-muted)' }}>Token ativo:</span>{' '}
-                <span className="mono">{integration.tokenMasked}</span>
+                <dt className="text-slate-400">Token mascarado (nunca exposto em texto aberto)</dt>
+                <dd className="mt-0.5 font-mono text-blue-300 break-all">
+                  {integration.tokenMasked}
+                </dd>
               </div>
               <div>
-                <span style={{ color: 'var(--text-muted)' }}>Escopos:</span>{' '}
-                <span className="mono">{integration.scopes.join(', ')}</span>
+                <dt className="text-slate-400">Escopos validados</dt>
+                <dd className="mt-0.5 font-mono text-slate-300">
+                  {integration.scopes.join(' · ')}
+                </dd>
               </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Atualizado {integration.updatedAt} por {integration.updatedBy}
+              <div>
+                <dt className="text-slate-400">Última atualização</dt>
+                <dd className="mt-0.5 font-mono text-slate-400 tabular-nums">
+                  {integration.updatedAt} por {integration.updatedBy}
+                </dd>
               </div>
-            </div>
+            </dl>
           )}
+        </section>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            <Shield size={14} color="#38bdf8" />
-            <span>A chave é cifrada no backend e nunca retorna em texto aberto após salva.</span>
-          </div>
-        </div>
-
-        <div className="card">
-          <h2 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.85rem' }}>
-            Atualizar Chave GitHub
+        <section className="lg:col-span-7 rounded-xl surface-card p-6">
+          <h2 className="font-display text-base font-semibold text-white">
+            Atualizar Organização ou Rotacionar PAT
           </h2>
+          <p className="mt-1 text-xs text-slate-400">
+            Recomendado usar um Fine-grained Personal Access Token com leitura apenas em{' '}
+            <code className="font-mono text-blue-300">repo</code> e{' '}
+            <code className="font-mono text-blue-300">read:packages</code>.
+          </p>
 
-          <form className="form-grid" onSubmit={(e) => void handleSave(e)}>
-            <div className="field">
-              <label>Organização ou Usuário GitHub</label>
+          <form onSubmit={handleSave} className="mt-5 space-y-4" noValidate>
+            <div>
+              <label htmlFor="gh-org" className="block text-xs font-medium text-slate-300 mb-1">
+                Organização ou usuário GitHub
+              </label>
               <input
-                className="input mono"
+                id="gh-org"
+                type="text"
                 value={organization}
                 onChange={(e) => setOrganization(e.target.value)}
                 placeholder="terabits-software"
-                required
+                className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
               />
             </div>
 
-            <div className="field">
-              <label>Personal Access Token (PAT / Fine-grained)</label>
+            <div>
+              <label htmlFor="gh-pat" className="block text-xs font-medium text-slate-300 mb-1">
+                Novo Personal Access Token (PAT)
+              </label>
               <input
-                className="input mono"
+                id="gh-pat"
                 type="password"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="github_pat_..."
-                required
+                className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
               />
             </div>
 
-            {savedNotice && (
-              <div style={{ fontSize: '0.8rem', color: 'var(--success)' }}>
-                Chave validada e salva com sucesso (simulação).
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="submit" className="btn btn-primary" disabled={saving}>
-                <RefreshCw size={14} />
-                {saving ? 'Validando chave...' : 'Salvar e Testar Conexão'}
+            <div className="pt-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg shadow-[0_8px_24px_-6px_rgba(37,99,235,0.7)] transition-all"
+              >
+                {saving ? 'Validando e cifrando...' : 'Validar e salvar credencial'}
               </button>
             </div>
           </form>
-        </div>
+        </section>
       </div>
-    </>
+
+      {/* Synced Repositories Table */}
+      <section className="rounded-xl surface-card overflow-hidden">
+        <div className="px-5 py-4 border-b border-blue-950/75">
+          <h2 className="font-display text-base font-semibold text-white">
+            Repositórios Acessíveis via GitHub API
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Disponíveis automaticamente ao cadastrar novas aplicações.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-blue-950/75 bg-[#070d1b] text-[11px] font-medium text-slate-400">
+                <th className="py-2.5 px-5">Repositório</th>
+                <th className="py-2.5 px-4">Branches</th>
+                <th className="py-2.5 px-5">Imagem GHCR Sugerida</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-blue-950/50 text-xs font-mono">
+              {repos.map((repo) => (
+                <tr key={repo.fullName} className="hover:bg-blue-950/20">
+                  <td className="py-3 px-5 font-semibold text-white">{repo.fullName}</td>
+                  <td className="py-3 px-4 text-slate-300">
+                    <span className="inline-flex items-center gap-1.5">
+                      <GitBranch size={12} className="text-blue-400 shrink-0" aria-hidden="true" />
+                      {repo.branches.join(' · ')}
+                    </span>
+                  </td>
+                  <td className="py-3 px-5 text-blue-300/90">{repo.suggestedImage}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   );
 }
