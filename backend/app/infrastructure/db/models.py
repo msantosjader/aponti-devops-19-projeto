@@ -154,7 +154,10 @@ class Application(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
     environments: Mapped[list["AppEnvironment"]] = relationship(
-        cascade="all, delete-orphan", passive_deletes=True
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="AppEnvironment.environment",
     )
 
 
@@ -169,7 +172,8 @@ class AppEnvironment(Base):
         ForeignKey("vps_servers.id", ondelete="RESTRICT"), index=True
     )
     branch: Mapped[str] = mapped_column(String(255))
-    domain: Mapped[str] = mapped_column(String(253))
+    domain: Mapped[str] = mapped_column(String(253), unique=True)
+    # Porta em que a aplicação escuta dentro do container.
     port: Mapped[int]
     health_path: Mapped[str] = mapped_column(String(255), default="/health")
     health_status: Mapped[HealthStatus] = mapped_column(
