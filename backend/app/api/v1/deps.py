@@ -51,5 +51,6 @@ def require_role(*roles: UserRole) -> Callable[[User], Awaitable[User]]:
     return check_role
 
 
+CurrentUserDep = Annotated[User, Depends(get_current_user)]
 AdminDep = Annotated[User, Depends(require_role(UserRole.ADMIN))]
 DeveloperDep = Annotated[User, Depends(require_role(UserRole.ADMIN, UserRole.DEVELOPER))]
