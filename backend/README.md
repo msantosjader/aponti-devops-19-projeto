@@ -37,8 +37,8 @@ uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_
 # 6. Criar ou atualizar o banco
 uv run alembic upgrade head
 
-# 7. Criar o primeiro admin (os demais usuários são criados pela API)
-uv run python -m app.cli create-admin --name "Seu Nome" --email voce@empresa.com
+# 7. Subir o Mailpit, que recebe os e-mails de teste
+docker compose -f ../docker-compose.dev.yml up -d
 
 # 8. Rodar o servidor
 uv run uvicorn app.main:app --reload
@@ -48,7 +48,12 @@ API disponível em `http://127.0.0.1:8000` e documentação interativa em `http:
 
 ## 🔑 Login em desenvolvimento
 
-`POST /api/v1/auth/magic-link` com o seu e-mail escreve o link no log da API. Envie o `token` dele para `POST /api/v1/auth/verify` e use o `access_token` recebido no cabeçalho `Authorization: Bearer`.
+Só entra quem está cadastrado e ativo. Ao iniciar, a API cria o admin definido em `ADMIN_EMAIL` se ainda não houver nenhum; ele cadastra os demais em `POST /api/v1/users`.
+
+1. Peça o link em `POST /api/v1/auth/magic-link` com o e-mail cadastrado.
+2. Abra o e-mail no Mailpit, em `http://localhost:8025` (o link também aparece no log da API).
+3. Envie o `token` do link para `POST /api/v1/auth/verify`.
+4. Use o `access_token` recebido no cabeçalho `Authorization: Bearer`.
 
 ## 🗄️ Migrations
 

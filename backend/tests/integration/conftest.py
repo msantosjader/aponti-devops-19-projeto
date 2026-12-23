@@ -52,6 +52,7 @@ async def session(session_factory):
 async def client(session_factory, monkeypatch):
     """Cliente HTTP da API ligado ao banco temporário do teste."""
     monkeypatch.setattr(settings, "app_env", "dev")
+    monkeypatch.setattr(settings, "smtp_host", "")  # não envia nada, mesmo com .env local
     monkeypatch.setattr(settings, "jwt_secret", SecretStr("segredo-de-teste-" + "x" * 32))
     monkeypatch.setattr(settings, "frontend_url", "http://painel.example.com")
 

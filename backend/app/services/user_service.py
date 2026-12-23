@@ -40,6 +40,21 @@ async def create_user(
     return user
 
 
+async def ensure_initial_admin(session: AsyncSession, *, name: str, email: str) -> bool:
+    """Cria o admin do .env se não houver nenhum. Devolve se criou.
+
+    Admins revogados também contam: reiniciar a API não pode devolver um acesso retirado.
+    """
+    if await session.scalar(select(User.id).where(User.role == UserRole.ADMIN).limit(1)):
+        return False
+    try:
+        await create_user(session, name=name, email=email, role=UserRole.ADMIN, actor="sistema")
+    except EmailAlreadyRegisteredError:
+        # Outro processo da API criou o admin ao mesmo tempo.
+        return False
+    return True
+
+
 async def update_user(
     session: AsyncSession,
     user_id: str,

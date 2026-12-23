@@ -63,3 +63,17 @@ def test_secrets_do_not_leak_in_repr():
 
     assert STRONG_JWT_SECRET not in repr(settings)
     assert "senha-smtp" not in repr(settings)
+
+
+def test_prod_refuses_mail_without_tls():
+    with pytest.raises(ValidationError, match="SMTP_STARTTLS"):
+        make_settings(**prod_values(), smtp_starttls=False)
+
+
+def test_admin_email_is_normalized():
+    assert make_settings(admin_email="Ana@Example.com").admin_email == "ana@example.com"
+
+
+def test_rejects_malformed_admin_email():
+    with pytest.raises(ValidationError, match="admin_email"):
+        make_settings(admin_email="sem-arroba")

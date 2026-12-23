@@ -1,7 +1,7 @@
 from typing import Literal, Self
 
 from cryptography.fernet import Fernet
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import EmailStr, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_JWT_SECRET_LENGTH = 32
@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: SecretStr = SecretStr("")
     smtp_from: str = ""
+    smtp_starttls: bool = True
+
+    # Primeiro acesso: criado ao iniciar a API se ainda não houver nenhum admin.
+    admin_name: str = "Administrador"
+    admin_email: EmailStr | Literal[""] = ""
 
     @field_validator("encryption_key")
     @classmethod
@@ -35,6 +40,11 @@ class Settings(BaseSettings):
             except ValueError as exc:
                 raise ValueError("ENCRYPTION_KEY não é uma chave Fernet válida.") from exc
         return value
+
+    @field_validator("admin_email")
+    @classmethod
+    def _normalize_admin_email(cls, value: str) -> str:
+        return value.lower()
 
     @model_validator(mode="after")
     def _require_secrets_in_prod(self) -> Self:
@@ -51,6 +61,8 @@ class Settings(BaseSettings):
             raise ValueError("SMTP_HOST é obrigatório em produção.")
         if not self.smtp_from:
             raise ValueError("SMTP_FROM é obrigatório em produção.")
+        if not self.smtp_starttls:
+            raise ValueError("SMTP_STARTTLS não pode ser desligado em produção.")
         return self
 
 

@@ -1,12 +1,34 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import structlog
 from fastapi import FastAPI
 
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.users import router as users_router
+from app.core.config import settings
+from app.infrastructure.db.session import SessionLocal
+from app.services.user_service import ensure_initial_admin
+
+logger = structlog.get_logger()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    if settings.admin_email:
+        async with SessionLocal() as session:
+            if await ensure_initial_admin(
+                session, name=settings.admin_name, email=settings.admin_email
+            ):
+                logger.info("initial_admin_created", email=settings.admin_email)
+    yield
+
 
 app = FastAPI(
     title="Aponti DevOps API",
     version="0.1.0",
     description="API da plataforma de deploy automatizado e gerenciamento de aplicações",
+    lifespan=lifespan,
 )
 
 app.include_router(auth_router, prefix="/api/v1")
