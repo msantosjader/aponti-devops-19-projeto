@@ -57,6 +57,10 @@ Só entra quem está cadastrado e ativo. Ao iniciar, a API cria o admin definido
 
 Cada usuário recebe no máximo 3 links a cada 15 minutos. Acima disso, a API responde igual, mas não envia (aparece `magic_link_rate_limited` no log).
 
+## 🐙 Integração com GitHub e GHCR
+
+O admin cadastra a organização (ou conta pessoal) e o token em `PUT /api/v1/integrations/github`. Use um token **clássico** com os escopos `repo` e `read:packages`: o GHCR não aceita os fine-grained. Prefira a conta de um usuário só para isso, porque o escopo `repo` dá acesso a todos os repositórios dela.
+
 ## 🗄️ Migrations
 
 Depois de alterar `app/infrastructure/db/models.py`, gere a migration e revise o arquivo antes do commit:

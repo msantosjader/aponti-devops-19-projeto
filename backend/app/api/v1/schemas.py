@@ -4,10 +4,10 @@ import re
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, SecretStr, StringConstraints
 from pydantic.alias_generators import to_camel
 
-from app.domain.enums import UserRole
+from app.domain.enums import IntegrationStatus, UserRole
 
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -26,6 +26,21 @@ def _normalize_phone(value: str) -> str:
 
 
 Phone = Annotated[str, AfterValidator(_normalize_phone)]
+
+
+def _check_github_token(value: SecretStr) -> SecretStr:
+    token = value.get_secret_value().strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{20,255}", token):
+        raise ValueError("Formato de token inválido.")
+    return SecretStr(token)
+
+
+GitHubToken = Annotated[SecretStr, AfterValidator(_check_github_token)]
+# Regra do GitHub para nomes; também impede que o valor altere o caminho da URL da API.
+GitHubOwner = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"),
+]
 
 
 class CamelModel(BaseModel):
@@ -107,3 +122,26 @@ class UserResponse(CamelModel):
     job_title: JobTitleSummary | None
     active: bool
     last_login_at: datetime | None
+
+
+class GitHubIntegrationUpdate(BaseModel):
+    organization: GitHubOwner
+    token: GitHubToken
+
+
+class GitHubIntegrationResponse(CamelModel):
+    """Os valores padrão descrevem a integração ainda não configurada."""
+
+    organization: str = ""
+    token_masked: str = ""
+    status: IntegrationStatus = IntegrationStatus.DISCONNECTED
+    scopes: list[str] = []
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+
+
+class GitHubRepoResponse(CamelModel):
+    full_name: str
+    default_branch: str
+    branches: list[str]
+    suggested_image: str

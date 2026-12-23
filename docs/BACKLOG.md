@@ -68,7 +68,7 @@
 - **Critério de aceite:** Testes de RBAC, nome duplicado, exclusão de cargo em uso e migration sem perda de dados existentes.
 
 ### TASK-04: Integração GitHub & GHCR configurada pelo Admin (`RF02`)
-- [ ] **Assumir TASK-04**
+- [x] **Assumir TASK-04**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/integrations.py` e `github.py`
   - `backend/app/infrastructure/github/client.py`
