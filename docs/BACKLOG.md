@@ -58,6 +58,15 @@
   - `GET /api/v1/users`, `POST /api/v1/users`, `PATCH /api/v1/users/{id}` (restritos a `role == "admin"`): criar usuário (`name`, `email`, `role`), alterar `role` (`admin` | `developer` | `viewer`) e alternar `active`.
 - **Critério de aceite:** Testes de integração cobrindo fluxo completo de Magic Link, bloqueio de usuário `active=False`, expiração de token e retorno `403 Forbidden` para `developer`/`viewer` nas rotas `/users`.
 
+### TASK-03B: Cadastro de cargos e dados do usuário (`RF01`)
+- [x] **Assumir TASK-03B**
+- **Arquivos alvo:** `backend/app/api/v1/endpoints/job_titles.py` e `users.py`, `backend/app/services/job_title_service.py`
+- **Especificação:**
+  - `GET`, `POST /api/v1/job-titles` e `PATCH`, `DELETE /api/v1/job-titles/{id}` (`admin`): cadastro de cargos/funções (`name`, `description`). Um cargo em uso não pode ser excluído.
+  - Usuário ganha `phone` (opcional) e `jobTitleId` (opcional). Sem `role` informado, o perfil é `viewer`.
+  - O cargo é informativo: as permissões continuam vindo de `role`. Permissões por cargo ficam para uma próxima etapa.
+- **Critério de aceite:** Testes de RBAC, nome duplicado, exclusão de cargo em uso e migration sem perda de dados existentes.
+
 ### TASK-04: Integração GitHub & GHCR configurada pelo Admin (`RF02`)
 - [ ] **Assumir TASK-04**
 - **Arquivos alvo:**

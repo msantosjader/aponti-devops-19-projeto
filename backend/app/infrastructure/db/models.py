@@ -52,16 +52,33 @@ class Base(DeclarativeBase):
     )
 
 
+class JobTitle(Base):
+    """Cargo ou função na empresa. Informativo: as permissões vêm de `User.role`."""
+
+    __tablename__ = "job_titles"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    description: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+
 class User(Base):
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(254), unique=True)
+    phone: Mapped[str | None] = mapped_column(String(16))
+    job_title_id: Mapped[str | None] = mapped_column(
+        ForeignKey("job_titles.id", ondelete="RESTRICT"), index=True
+    )
     role: Mapped[UserRole] = mapped_column(_enum(UserRole, "role"))
     active: Mapped[bool] = mapped_column(default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
+
+    job_title: Mapped[JobTitle | None] = relationship(lazy="joined")
 
 
 class MagicLinkToken(Base):

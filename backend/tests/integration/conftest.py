@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 import pytest
@@ -22,16 +23,28 @@ def db_path(tmp_path):
     return tmp_path / "test.db"
 
 
-@pytest.fixture
-def alembic_config(db_path):
+def make_alembic_config(db_path: Path) -> Config:
     config = Config(BACKEND_ROOT / "alembic.ini")
     config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db_path}")
     return config
 
 
 @pytest.fixture
-def migrated_db(alembic_config, db_path):
-    command.upgrade(alembic_config, "head")
+def alembic_config(db_path):
+    return make_alembic_config(db_path)
+
+
+@pytest.fixture(scope="session")
+def migrated_template(tmp_path_factory):
+    """Banco vazio já migrado. Cada teste usa uma cópia, sem repetir as migrations."""
+    path = tmp_path_factory.mktemp("db") / "template.db"
+    command.upgrade(make_alembic_config(path), "head")
+    return path
+
+
+@pytest.fixture
+def migrated_db(migrated_template, db_path):
+    shutil.copyfile(migrated_template, db_path)
     return db_path
 
 
