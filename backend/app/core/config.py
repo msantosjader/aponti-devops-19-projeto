@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: SecretStr = SecretStr("")
+    smtp_from: str = ""
 
     @field_validator("encryption_key")
     @classmethod
@@ -45,6 +46,11 @@ class Settings(BaseSettings):
             )
         if not self.encryption_key.get_secret_value():
             raise ValueError("ENCRYPTION_KEY é obrigatória em produção.")
+        # O login é só por e-mail: sem SMTP ninguém entra.
+        if not self.smtp_host:
+            raise ValueError("SMTP_HOST é obrigatório em produção.")
+        if not self.smtp_from:
+            raise ValueError("SMTP_FROM é obrigatório em produção.")
         return self
 
 

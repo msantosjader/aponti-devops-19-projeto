@@ -1,12 +1,9 @@
 from datetime import UTC, datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 from alembic import command
-from alembic.config import Config
 from sqlalchemy import create_engine, func, inspect, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.domain.enums import DeployStatus, EnvironmentName, UserRole
 from app.infrastructure.db.models import (
@@ -18,9 +15,6 @@ from app.infrastructure.db.models import (
     User,
     VpsServer,
 )
-from app.infrastructure.db.session import build_engine
-
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 EXPECTED_TABLES = {
     "users",
@@ -33,32 +27,6 @@ EXPECTED_TABLES = {
     "deployments",
     "audit_logs",
 }
-
-
-@pytest.fixture
-def db_path(tmp_path):
-    return tmp_path / "test.db"
-
-
-@pytest.fixture
-def alembic_config(db_path):
-    config = Config(BACKEND_ROOT / "alembic.ini")
-    config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db_path}")
-    return config
-
-
-@pytest.fixture
-def migrated_db(alembic_config, db_path):
-    command.upgrade(alembic_config, "head")
-    return db_path
-
-
-@pytest.fixture
-async def session(migrated_db):
-    engine = build_engine(f"sqlite+aiosqlite:///{migrated_db}")
-    async with async_sessionmaker(engine, expire_on_commit=False)() as db_session:
-        yield db_session
-    await engine.dispose()
 
 
 def table_names(db_path) -> set[str]:

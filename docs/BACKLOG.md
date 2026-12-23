@@ -45,7 +45,7 @@
 ## 2. Backend — Autenticação, Usuários & GitHub (`RF01`, `RF02`)
 
 ### TASK-03: Autenticação via Magic Link e RBAC (`RF01`)
-- [ ] **Assumir TASK-03**
+- [x] **Assumir TASK-03**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/auth.py` e `users.py`
   - `backend/app/api/v1/deps.py` (dependencies FastAPI `get_current_user`, `require_role(...)`)
