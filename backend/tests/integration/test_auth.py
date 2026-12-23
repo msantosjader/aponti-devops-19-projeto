@@ -143,3 +143,26 @@ async def test_role_comes_from_database_not_from_old_token(client, add_user, aut
     await session.commit()
 
     assert (await client.get("/users", headers=headers)).status_code == 403
+
+
+async def test_repeated_requests_stop_sending_links_without_revealing_it(client, add_user):
+    await add_user()
+    await add_user(email="outra@example.com")
+
+    results = [await request_link(client, "dev@example.com") for _ in range(4)]
+
+    assert [token is not None for _, token in results] == [True, True, True, False]
+    assert len({response.text for response, _ in results}) == 1
+    assert (await request_link(client, "outra@example.com"))[1] is not None
+
+
+async def test_links_can_be_requested_again_after_the_window(client, add_user, session):
+    await add_user()
+    for _ in range(4):
+        await request_link(client, "dev@example.com")
+    await session.execute(
+        update(MagicLinkToken).values(created_at=datetime.now(UTC) - timedelta(minutes=16))
+    )
+    await session.commit()
+
+    assert (await request_link(client, "dev@example.com"))[1] is not None

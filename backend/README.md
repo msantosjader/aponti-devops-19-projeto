@@ -55,6 +55,8 @@ Só entra quem está cadastrado e ativo. Ao iniciar, a API cria o admin definido
 3. Envie o `token` do link para `POST /api/v1/auth/verify`.
 4. Use o `access_token` recebido no cabeçalho `Authorization: Bearer`.
 
+Cada usuário recebe no máximo 3 links a cada 15 minutos. Acima disso, a API responde igual, mas não envia (aparece `magic_link_rate_limited` no log).
+
 ## 🗄️ Migrations
 
 Depois de alterar `app/infrastructure/db/models.py`, gere a migration e revise o arquivo antes do commit:

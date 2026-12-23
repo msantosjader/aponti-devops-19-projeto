@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.users import router as users_router
@@ -29,6 +30,15 @@ app = FastAPI(
     version="0.1.0",
     description="API da plataforma de deploy automatizado e gerenciamento de aplicações",
     lifespan=lifespan,
+)
+
+# Só o frontend da plataforma pode chamar a API pelo navegador. A sessão vai no
+# cabeçalho Authorization, então cookies (allow_credentials) não são necessários.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_url.rstrip("/")],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 app.include_router(auth_router, prefix="/api/v1")
