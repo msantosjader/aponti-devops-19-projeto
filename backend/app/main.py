@@ -2,10 +2,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.endpoints.auth import router as auth_router
+from app.api.v1.endpoints.github import router as github_router
+from app.api.v1.endpoints.integrations import router as integrations_router
 from app.api.v1.endpoints.job_titles import router as job_titles_router
 from app.api.v1.endpoints.users import router as users_router
 from app.core.config import settings
@@ -45,6 +49,15 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(job_titles_router, prefix="/api/v1")
+app.include_router(integrations_router, prefix="/api/v1")
+app.include_router(github_router, prefix="/api/v1")
+
+
+@app.exception_handler(RequestValidationError)
+async def hide_rejected_values(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """O 422 padrão do FastAPI repete o valor enviado, que pode ser um token ou chave SSH."""
+    detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse({"detail": detail}, status_code=422)
 
 
 @app.get("/health", tags=["Infra"])
