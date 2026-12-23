@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.v1.deps import AdminDep, CurrentUserDep, DeveloperDep, SessionDep
-from app.api.v1.schemas import ServerCreate, ServerResponse
+from app.api.v1.schemas import ServerCreate, ServerResponse, ServerUpdate
 from app.infrastructure.ssh.client import InvalidPrivateKeyError
 from app.services import server_service
 
@@ -10,6 +10,17 @@ router = APIRouter(prefix="/servers", tags=["Servidores"])
 
 def _not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, "Servidor não encontrado.")
+
+
+def _invalid_key() -> HTTPException:
+    return HTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        "Chave SSH inválida. Envie a chave privada completa e sem senha.",
+    )
+
+
+def _name_taken() -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, "Já existe um servidor com este nome.")
 
 
 @router.get("", response_model=list[ServerResponse])
@@ -28,14 +39,38 @@ async def create_server(request: ServerCreate, session: SessionDep, admin: Admin
             actor=admin.email,
         )
     except InvalidPrivateKeyError:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "Chave SSH inválida. Envie a chave privada completa e sem senha.",
-        ) from None
+        raise _invalid_key() from None
     except server_service.ServerNameTakenError:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Já existe um servidor com este nome."
-        ) from None
+        raise _name_taken() from None
+
+
+@router.patch("/{server_id}", response_model=ServerResponse)
+async def update_server(
+    server_id: str, request: ServerUpdate, session: SessionDep, admin: AdminDep
+):
+    """Altera só os campos enviados. Mudou a conexão? Teste-a de novo."""
+    changes = request.model_dump(exclude_none=True)
+    if request.ssh_private_key is not None:
+        changes["ssh_private_key"] = request.ssh_private_key.get_secret_value()
+    try:
+        return await server_service.update_server(session, server_id, changes, actor=admin.email)
+    except server_service.ServerNotFoundError:
+        raise _not_found() from None
+    except InvalidPrivateKeyError:
+        raise _invalid_key() from None
+    except server_service.ServerNameTakenError:
+        raise _name_taken() from None
+
+
+@router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_server(server_id: str, session: SessionDep, admin: AdminDep) -> None:
+    """Remove o cadastro. A VPS em si não é alterada."""
+    try:
+        await server_service.delete_server(session, server_id, actor=admin.email)
+    except server_service.ServerNotFoundError:
+        raise _not_found() from None
+    except server_service.ServerInUseError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
 
 
 @router.post("/{server_id}/test", response_model=ServerResponse)

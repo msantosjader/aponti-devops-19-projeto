@@ -137,6 +137,27 @@
   - Se o health check falhar, a versão anterior é restaurada.
   - As variáveis vão no próprio arquivo do Compose, com permissão `600`, em vez de `.env.<env>`, que não preserva todos os caracteres.
 
+### TASK-12: Editar e excluir aplicações, ambientes e VPS (`RF03`, `RF04`)
+- [x] **Assumir TASK-12**
+- **Especificação:** `PATCH` e `DELETE` em `/servers/{id}`, `/apps/{id}` e `/apps/{id}/envs/{env}`.
+  - Edições de ambiente valem no próximo deploy. Nome e repositório da aplicação não mudam.
+  - Excluir remove também o container em todas as VPS usadas. Se uma não responder, nada é excluído, salvo com `?force=true`.
+  - VPS em uso por algum ambiente não pode ser excluída.
+
+### TASK-13: Conferir os testes da aplicação antes e depois do deploy
+- [ ] **Assumir TASK-13**
+- **Antes:** ler no GitHub o resultado do CI do commit e mostrá-lo no painel. Em `prod`, bloquear se não passou; em `dev` e `staging`, só avisar.
+- **Depois:** verificações cadastradas pelo usuário (ex.: `/login` responde `200`). Se alguma falhar, restaurar a versão anterior.
+- Os testes rodam no GitHub Actions, nunca na plataforma.
+
+### TASK-14: Colocar a plataforma em produção
+- [ ] **Assumir TASK-14**
+- **Especificação:** `Dockerfile` do backend, driver do PostgreSQL (`asyncpg`), Compose de produção e backup do banco e da `ENCRYPTION_KEY`, guardados em lugares diferentes. A API deve rodar com um só worker.
+
+### TASK-15: Monitoramento com alerta por e-mail (depende da TASK-07)
+- [ ] **Assumir TASK-15**
+- **Especificação:** conferir periodicamente a saúde das aplicações no ar e avisar por e-mail quando uma cair ou voltar, sem repetir o mesmo alerta.
+
 ### TASK-07B: Domínio e HTTPS (depende da TASK-07 e da TASK-08)
 - [ ] **Assumir TASK-07B**
 - **Especificação:** publicar o domínio de cada ambiente no Nginx da VPS, apontando para a porta reservada, com certificado HTTPS renovado automaticamente. Sem ela, a aplicação roda e passa no health check, mas não abre pelo domínio.

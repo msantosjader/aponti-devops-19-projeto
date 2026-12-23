@@ -282,3 +282,81 @@ async def test_admin_can_trust_a_reinstalled_server(
     assert body["hostKeyFingerprint"] != old["hostKeyFingerprint"]
     actions = await session.scalars(select(AuditLog.action))
     assert "server_host_key_reset" in actions.all()
+
+
+# --- Edição e exclusão ---
+
+
+async def test_edits_only_the_fields_sent(register, client, headers, session):
+    server = await register()
+
+    response = await client.patch(
+        f"/servers/{server['id']}", headers=headers, json={"name": "vps-02", "sshPort": 2222}
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert (body["name"], body["sshPort"], body["sshUser"]) == ("vps-02", 2222, "deploy")
+    stored = (await session.scalars(select(VpsServer))).one()
+    assert decrypt_secret(stored.ssh_private_key_encrypted) == PRIVATE_KEY
+    log = await session.scalar(select(AuditLog).where(AuditLog.action == "server_update"))
+    assert log.details == "name, ssh_port"
+
+
+async def test_changed_address_keeps_the_known_identity(vps, register, run_test, client, headers):
+    """Quem trocar o endereço por engano não envia nada a um servidor desconhecido."""
+    server = await run_test(await register(sshPort=vps.port))
+
+    response = await client.patch(
+        f"/servers/{server['id']}", headers=headers, json={"host": "localhost"}
+    )
+
+    body = response.json()
+    assert body["hostKeyFingerprint"] == server["hostKeyFingerprint"]
+    assert body["status"] == "offline"
+    assert "Teste" in body["lastError"]
+
+
+async def test_replaces_the_private_key(vps, register, run_test, client, headers):
+    server = await register(sshPort=vps.port)
+    other = asyncssh.generate_private_key("ssh-ed25519").export_private_key().decode()
+
+    response = await client.patch(
+        f"/servers/{server['id']}", headers=headers, json={"sshPrivateKey": other}
+    )
+
+    assert "PRIVATE" not in response.text
+    assert (await run_test(server))["status"] == "offline"
+
+
+async def test_invalid_server_edits(register, client, headers):
+    await register()
+    server = await register(name="vps-02")
+    url = f"/servers/{server['id']}"
+
+    async def status(url=url, **body):
+        return (await client.patch(url, headers=headers, json=body)).status_code
+
+    assert await status(name="vps-01") == 409
+    assert await status(sshPrivateKey="não é uma chave") == 400
+    assert await status(host="a b") == 422
+    assert await status(url="/servers/x", name="y") == 404
+
+
+async def test_deletes_unused_server(register, client, headers, session):
+    server = await register()
+
+    responses = [await client.delete(f"/servers/{server['id']}", headers=headers) for _ in range(2)]
+
+    assert [response.status_code for response in responses] == [204, 404]
+    assert await session.scalar(select(AuditLog).where(AuditLog.action == "server_delete"))
+
+
+async def test_only_admin_edits_and_deletes(register, client, add_user, auth_headers):
+    server = await register()
+    developer = auth_headers(await add_user())
+
+    edited = await client.patch(f"/servers/{server['id']}", headers=developer, json={"name": "x"})
+    deleted = await client.delete(f"/servers/{server['id']}", headers=developer)
+
+    assert (edited.status_code, deleted.status_code) == (403, 403)

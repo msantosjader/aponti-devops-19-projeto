@@ -11,7 +11,15 @@ from sqlalchemy import select
 from app import main
 from app.core.config import settings
 from app.domain.enums import DeployStatus, IntegrationStatus, UserRole
-from app.infrastructure.db.models import AuditLog, Deployment, GitHubIntegration, VpsServer
+from app.infrastructure.db.models import (
+    Application,
+    AuditLog,
+    Deployment,
+    EnvVar,
+    GitHubIntegration,
+    ServerPort,
+    VpsServer,
+)
 from app.infrastructure.github import client as github_client
 from app.infrastructure.security.crypto import encrypt_secret
 from app.infrastructure.ssh import deployer
@@ -517,3 +525,108 @@ async def test_audit_log_lists_newest_first(app_id, deploy, client, headers):
     assert newest.json() == everything.json()[:1]
     assert set(newest.json()[0]) == {"id", "timestamp", "actor", "action", "target", "details"}
     assert (await client.get("/audit-logs")).status_code == 401
+
+
+# --- Edição e exclusão ---
+
+
+async def test_restored_version_is_checked_with_its_own_health_path(
+    app_id, deploy, environment, client, headers, vps, repository
+):
+    await deploy(app_id)
+    edited = await client.patch(
+        f"/apps/{app_id}/envs/staging", headers=headers["admin"], json={"healthPath": "/novo"}
+    )
+    assert edited.status_code == 200
+    repository.sha = SHA_2
+    vps.write("unhealthy", SHA_2 + "\n")
+    vps.write("curl-calls")
+
+    await deploy(app_id)
+
+    calls = vps.read("curl-calls").splitlines()
+    assert calls[0].endswith("/novo")
+    assert calls[-1].endswith("/health")
+    assert (await environment(app_id))["healthStatus"] == "healthy"
+
+
+async def test_deleting_environment_removes_the_container(
+    app_id, deploy, client, headers, vps, session
+):
+    url = f"/apps/{app_id}/envs/staging"
+    await client.post(f"{url}/vars", headers=headers["admin"], json={"key": "K", "value": "v"})
+    await deploy(app_id)
+
+    response = await client.delete(url, headers=headers["developer"])
+
+    assert response.status_code == 204
+    assert vps.running("portal-staging") is None
+    assert not (vps.home / ".aponti/portal-staging").exists()
+    assert (await client.get(f"/apps/{app_id}", headers=headers["admin"])).json()[
+        "environments"
+    ] == []
+    assert (await session.scalars(select(EnvVar))).all() == []
+    assert (await session.scalars(select(ServerPort))).all() == []
+    assert len((await session.scalars(select(Deployment))).all()) == 1  # o histórico fica
+    assert await session.scalar(select(AuditLog).where(AuditLog.action == "app_env_delete"))
+
+
+async def test_deleting_app_cleans_every_server_it_used(
+    app_id, deploy, client, headers, add_vps, vps, session
+):
+    await deploy(app_id)
+    other, other_id = await add_vps("vps-02")
+    await deploy(app_id, server_id=other_id)
+
+    response = await client.delete(f"/apps/{app_id}", headers=headers["admin"])
+
+    assert response.status_code == 204
+    assert (vps.running("portal-staging"), other.running("portal-staging")) == (None, None)
+    assert (await session.scalars(select(Application))).all() == []
+    assert await session.scalar(select(AuditLog).where(AuditLog.action == "app_delete"))
+
+
+async def test_unreachable_server_blocks_deletion_unless_forced(
+    app_id, deploy, client, headers, vps, session
+):
+    await deploy(app_id)
+    await vps.stop()
+
+    refused = await client.delete(f"/apps/{app_id}", headers=headers["admin"])
+    assert refused.status_code == 502
+    assert (await client.get(f"/apps/{app_id}", headers=headers["admin"])).status_code == 200
+
+    forced = await client.delete(f"/apps/{app_id}?force=true", headers=headers["admin"])
+    assert forced.status_code == 204
+    log = await session.scalar(select(AuditLog).where(AuditLog.action == "app_delete"))
+    assert "vps-01" in log.details
+
+
+async def test_never_deployed_app_is_deleted_without_connecting(app_id, client, headers, vps):
+    await vps.stop()
+
+    response = await client.delete(f"/apps/{app_id}", headers=headers["admin"])
+
+    assert response.status_code == 204
+
+
+async def test_developer_cannot_delete_prod(create_app, client, headers):
+    app_id = await create_app(environment="prod")
+
+    env = await client.delete(f"/apps/{app_id}/envs/prod", headers=headers["developer"])
+    app = await client.delete(f"/apps/{app_id}", headers=headers["developer"])
+
+    assert (env.status_code, app.status_code) == (403, 403)
+
+
+async def test_nothing_is_deleted_during_a_deploy(app_id, deploy, client, headers, monkeypatch):
+    async def still_running(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(deploy_service, "execute", still_running)
+    await deploy(app_id)
+
+    env = await client.delete(f"/apps/{app_id}/envs/staging", headers=headers["admin"])
+    app = await client.delete(f"/apps/{app_id}?force=true", headers=headers["admin"])
+
+    assert (env.status_code, app.status_code) == (409, 409)

@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -95,6 +95,42 @@ async def add_environment(
     return app
 
 
+async def update_app(session: AsyncSession, app_id: str, *, stack: str, actor: str) -> Application:
+    app = await get_app(session, app_id)
+    app.stack = stack
+    session.add(
+        AuditLog(actor=actor, action="app_update", target=app.name, details=f"stack={stack}")
+    )
+    await _commit(session)
+    return app
+
+
+async def update_environment(
+    session: AsyncSession,
+    app_id: str,
+    environment: EnvironmentName,
+    changes: Mapping[str, str | int],
+    *,
+    actor: str,
+) -> Application:
+    """Altera branch, domínio, porta ou health check. Vale a partir do próximo deploy."""
+    app, env = await get_app_with_environment(session, app_id, environment)
+    if "domain" in changes and changes["domain"] != env.domain:
+        await _check_domain_is_free(session, str(changes["domain"]))
+    for field, value in changes.items():
+        setattr(env, field, value)
+    session.add(
+        AuditLog(
+            actor=actor,
+            action="app_env_update",
+            target=f"{app.name} ({environment})",
+            details=", ".join(f"{field}={value}" for field, value in changes.items()),
+        )
+    )
+    await _commit(session)
+    return app
+
+
 async def list_env_vars(
     session: AsyncSession, app_id: str, environment: EnvironmentName
 ) -> Sequence[EnvVar]:
@@ -165,13 +201,15 @@ async def _check_repository_owner(session: AsyncSession, repo_full_name: str) ->
         raise InvalidAppError(f"O repositório precisa ser de {integration.organization}.")
 
 
+async def _check_domain_is_free(session: AsyncSession, domain: str) -> None:
+    if await session.scalar(select(AppEnvironment.id).where(AppEnvironment.domain == domain)):
+        raise ConflictError("Este domínio já é usado por outro ambiente.")
+
+
 async def _build_environment(session: AsyncSession, config: EnvironmentConfig) -> AppEnvironment:
     if await session.get(VpsServer, config.server_id) is None:
         raise InvalidAppError("Servidor não encontrado.")
-    if await session.scalar(
-        select(AppEnvironment.id).where(AppEnvironment.domain == config.domain)
-    ):
-        raise ConflictError("Este domínio já é usado por outro ambiente.")
+    await _check_domain_is_free(session, config.domain)
     return AppEnvironment(
         environment=config.environment,
         server_id=config.server_id,

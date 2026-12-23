@@ -1,13 +1,20 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import ServerProvider, ServerStatus
-from app.infrastructure.db.models import AuditLog, VpsServer
+from app.domain.enums import DeployStatus, ServerProvider, ServerStatus
+from app.infrastructure.db.models import (
+    AppEnvironment,
+    Application,
+    AuditLog,
+    Deployment,
+    VpsServer,
+)
 from app.infrastructure.security.crypto import decrypt_secret, encrypt_secret
 from app.infrastructure.ssh.client import (
     SSHError,
@@ -19,6 +26,8 @@ from app.infrastructure.ssh.client import (
 )
 from app.infrastructure.ssh.telemetry import COLLECT_SCRIPT, parse_telemetry
 
+CONNECTION_FIELDS = {"host", "ssh_port", "ssh_user", "ssh_private_key"}
+
 
 class ServerNotFoundError(Exception):
     pass
@@ -26,6 +35,10 @@ class ServerNotFoundError(Exception):
 
 class ServerNameTakenError(Exception):
     pass
+
+
+class ServerInUseError(Exception):
+    """A mensagem diz o que impede a exclusão e pode ser mostrada."""
 
 
 async def list_servers(session: AsyncSession) -> Sequence[VpsServer]:
@@ -74,6 +87,69 @@ async def create_server(
         await session.rollback()
         raise ServerNameTakenError from exc
     return server
+
+
+async def update_server(
+    session: AsyncSession, server_id: str, changes: Mapping[str, Any], *, actor: str
+) -> VpsServer:
+    """Altera os campos enviados.
+
+    A identidade gravada continua valendo: se o novo endereço for de outra máquina, a
+    conexão é recusada até um admin redefinir a chave de host.
+    """
+    server = await get_server(session, server_id)
+    fields = dict(changes)
+    if private_key := fields.pop("ssh_private_key", None):
+        check_private_key(private_key)
+        server.ssh_private_key_encrypted = encrypt_secret(private_key)
+    for field, value in fields.items():
+        setattr(server, field, value)
+    if CONNECTION_FIELDS & changes.keys():
+        server.status = ServerStatus.OFFLINE
+        server.last_error = "Os dados de conexão mudaram. Teste a conexão."
+    session.add(
+        AuditLog(
+            actor=actor,
+            action="server_update",
+            target=server.name,
+            details=", ".join(sorted(changes)),
+        )
+    )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ServerNameTakenError from exc
+    return server
+
+
+async def delete_server(session: AsyncSession, server_id: str, *, actor: str) -> None:
+    server = await get_server(session, server_id)
+    used_by = await session.execute(
+        select(Application.name, AppEnvironment.environment)
+        .join(AppEnvironment, AppEnvironment.app_id == Application.id)
+        .where(AppEnvironment.server_id == server_id)
+        .order_by(Application.name)
+    )
+    if names := [f"{name} ({environment})" for name, environment in used_by]:
+        raise ServerInUseError(f"O servidor é usado por: {', '.join(names)}.")
+    if await session.scalar(
+        select(Deployment.id).where(
+            Deployment.server_id == server_id, Deployment.status == DeployStatus.RUNNING
+        )
+    ):
+        raise ServerInUseError("Há um deploy em andamento neste servidor.")
+    await session.delete(server)
+    session.add(
+        AuditLog(
+            actor=actor, action="server_delete", target=server.name, details=f"Host {server.host}"
+        )
+    )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ServerInUseError("O servidor acabou de ser usado por uma aplicação.") from exc
 
 
 def build_target(server: VpsServer) -> SSHTarget:
