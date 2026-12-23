@@ -5,6 +5,7 @@ import asyncssh
 
 CONNECT_TIMEOUT_SECONDS = 10
 COMMAND_TIMEOUT_SECONDS = 30
+KEEPALIVE_SECONDS = 15
 
 
 class SSHError(Exception):
@@ -28,6 +29,7 @@ class SSHTarget:
 class SSHResult:
     output: str
     host_key: str
+    succeeded: bool = True
 
 
 class _FirstContact(asyncssh.SSHClient):
@@ -48,8 +50,16 @@ def host_key_fingerprint(host_key: str) -> str:
     return asyncssh.import_public_key(host_key).get_fingerprint()
 
 
-async def run_script(target: SSHTarget, script: str) -> SSHResult:
+async def run_script(
+    target: SSHTarget,
+    script: str,
+    *,
+    command_timeout: float | None = None,
+    check: bool = True,
+) -> SSHResult:
     """Executa um script `sh` no servidor.
+
+    Com `check=False`, a falha do script não gera erro: veja `SSHResult.succeeded`.
 
     A chave de host é aceita na primeira conexão e exigida nas seguintes: se mudar,
     outro servidor pode estar respondendo no lugar, e nada é enviado a ele.
@@ -65,15 +75,21 @@ async def run_script(target: SSHTarget, script: str) -> SSHResult:
             client_factory=None if known else _FirstContact,
             connect_timeout=CONNECT_TIMEOUT_SECONDS,
             login_timeout=CONNECT_TIMEOUT_SECONDS,
+            # Percebe a queda da rede sem esperar o tempo limite do comando.
+            keepalive_interval=KEEPALIVE_SECONDS,
             # Ignora a configuração SSH e o ssh-agent da máquina onde a API roda.
             config=None,
             agent_path=None,
         ) as connection:
-            async with asyncio.timeout(COMMAND_TIMEOUT_SECONDS):
+            async with asyncio.timeout(command_timeout or COMMAND_TIMEOUT_SECONDS):
                 # Pela entrada padrão, o script não depende do shell de login do usuário.
-                result = await connection.run("sh -s", input=script, check=True)
+                result = await connection.run("sh -s", input=script, check=check, errors="replace")
             host_key = connection.get_server_host_key().export_public_key().decode().strip()
-            return SSHResult(output=str(result.stdout), host_key=host_key)
+            return SSHResult(
+                output=str(result.stdout),
+                host_key=host_key,
+                succeeded=result.exit_status == 0,
+            )
     except TimeoutError as exc:
         raise SSHError("Tempo esgotado: o servidor não respondeu.") from exc
     except asyncssh.PermissionDenied as exc:

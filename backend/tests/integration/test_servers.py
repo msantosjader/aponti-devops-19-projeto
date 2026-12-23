@@ -11,53 +11,7 @@ from app.domain.enums import UserRole
 from app.infrastructure.db.models import AuditLog, VpsServer
 from app.infrastructure.security.crypto import decrypt_secret
 from app.infrastructure.ssh import client as ssh_client
-
-REPORT = "os=Ubuntu 24.04.1 LTS\ndocker=27.3.1\nram_mb=8192 2048\nreboot=0\n"
-CLIENT_KEY = asyncssh.generate_private_key("ssh-ed25519")
-PRIVATE_KEY = CLIENT_KEY.export_private_key().decode()
-
-
-class FakeVps:
-    """Servidor SSH real, em memória. `answer` define o que ele responde ao script."""
-
-    def __init__(self):
-        self.answer = self.canned
-        self.port = 0
-        self._listener = None
-
-    async def start(self, host_key=None, port=0, authorized=CLIENT_KEY):
-        public_key = authorized.export_public_key().decode()
-        self._listener = await asyncssh.listen(
-            "127.0.0.1",
-            port,
-            server_host_keys=[host_key or asyncssh.generate_private_key("ssh-ed25519")],
-            authorized_client_keys=asyncssh.import_authorized_keys(public_key),
-            process_factory=self._handle,
-            gss_host=None,  # evita uma consulta de DNS que pode levar segundos
-        )
-        self.port = self._listener.get_port()
-
-    async def stop(self):
-        if self._listener:
-            self._listener.close()
-            await self._listener.wait_closed()
-            self._listener = None
-
-    async def _handle(self, process):
-        process.stdout.write(await self.answer(await process.stdin.read()))
-        process.exit(0)
-
-    @staticmethod
-    async def canned(_script: str) -> str:
-        return REPORT
-
-    @staticmethod
-    async def run_script(script: str) -> str:
-        shell = await asyncio.create_subprocess_exec(
-            "sh", "-s", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
-        )
-        output, _ = await shell.communicate(script.encode())
-        return output.decode()
+from tests.integration.fake_vps import CLIENT_KEY, PRIVATE_KEY, REPORT, FakeVps
 
 
 @pytest.fixture

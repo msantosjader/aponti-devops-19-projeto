@@ -114,7 +114,7 @@
 - **Critério de aceite:** Testes validando RBAC em `prod` vs `staging` e mascaramento de `is_secret=True` no `GET`.
 
 ### TASK-07: Motor de Deploy Assíncrono, Health Check, Rollback, Logs & Auditoria (`RF06`–`RF08`)
-- [ ] **Assumir TASK-07**
+- [x] **Assumir TASK-07**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/deployments.py` e `audit.py`
   - `backend/app/services/deploy_service.py`
@@ -131,6 +131,15 @@
   - `POST /api/v1/deployments/{id}/rollback`: reutiliza `commit_sha`/`version_tag` de um deploy anterior `success`, sobe o container novamente na VPS, revalida health check, cria novo registro `Deployment(status="rolled_back")` e grava `AuditLog(action="rollback")`.
   - `GET /api/v1/deployments`, `GET /api/v1/deployments/{id}/logs` (retorna logs do deploy + `docker logs --tail 100` se solicitado) e `GET /api/v1/audit-logs`.
 - **Critério de aceite:** Testes de integração com mock de SSH/GitHub/HTTP cobrindo deploy `success`, deploy `failed` (health check != 200) e `rollback` para versão anterior.
+- **Decisões da implementação:**
+  - A plataforma reserva uma porta por ambiente em cada VPS (`20000` a `29999`), aberta só em `127.0.0.1`.
+  - Um deploy por vez em cada ambiente, garantido por índice único no banco.
+  - Se o health check falhar, a versão anterior é restaurada.
+  - As variáveis vão no próprio arquivo do Compose, com permissão `600`, em vez de `.env.<env>`, que não preserva todos os caracteres.
+
+### TASK-07B: Domínio e HTTPS (depende da TASK-07 e da TASK-08)
+- [ ] **Assumir TASK-07B**
+- **Especificação:** publicar o domínio de cada ambiente no Nginx da VPS, apontando para a porta reservada, com certificado HTTPS renovado automaticamente. Sem ela, a aplicação roda e passa no health check, mas não abre pelo domínio.
 
 ---
 
