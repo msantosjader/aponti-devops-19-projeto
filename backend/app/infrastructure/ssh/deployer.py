@@ -122,7 +122,8 @@ def compose_file(release: Release) -> str:
 def switch_script(release: Release) -> str:
     """Troca a versão no ar. Se a nova não responder 200, a anterior é restaurada.
 
-    `compose.yaml` é sempre a última versão que passou no health check.
+    `compose.yaml` é sempre a última versão que passou no health check. `check` guarda a URL e
+    o domínio usados nele: os do ambiente podem ter sido editados desde então.
     """
     url = f"http://127.0.0.1:{release.host_port}{release.health_path}"
     return _script(f"""  umask 077
@@ -135,11 +136,12 @@ def switch_script(release: Release) -> str:
   }}
   start() {{
     compose "$1" up -d --remove-orphans || return 1
+    {{ read -r url; read -r domain; }} < "$2"
     attempt=1
     while [ "$attempt" -le {HEALTH_ATTEMPTS} ]; do
       code=$(curl --noproxy '*' -s -o /dev/null -w '%{{http_code}}' \\
         --max-time {HEALTH_REQUEST_TIMEOUT_SECONDS} \\
-        -H {quote(f"Host: {release.domain}")} -H 'X-Forwarded-Proto: https' {quote(url)})
+        -H "Host: $domain" -H 'X-Forwarded-Proto: https' "$url")
       if [ "$code" = 200 ]; then
         echo "Health check OK na tentativa $attempt."
         return 0
@@ -147,13 +149,14 @@ def switch_script(release: Release) -> str:
       attempt=$((attempt + 1))
       sleep {HEALTH_INTERVAL_SECONDS}
     done
-    echo "Health check falhou: {release.health_path} respondeu $code (000 = sem resposta)."
+    echo "Health check falhou: $url respondeu $code (000 = sem resposta)."
     return 1
   }}
 
   printf '%s' {quote(compose_file(release))} > compose.next.yaml || return 1
-  if start compose.next.yaml; then
-    mv compose.next.yaml compose.yaml || return 1
+  printf '%s\\n' {quote(url)} {quote(release.domain)} > check.next || return 1
+  if start compose.next.yaml check.next; then
+    mv check.next check && mv compose.next.yaml compose.yaml || return 1
     echo {SwitchResult.HEALTHY}
     return 0
   fi
@@ -161,13 +164,13 @@ def switch_script(release: Release) -> str:
   compose compose.next.yaml logs --no-color --no-log-prefix --tail {CONTAINER_LOG_LINES}
   if [ -f compose.yaml ]; then
     echo "Restaurando a versão anterior."
-    if start compose.yaml; then result={SwitchResult.RESTORED}
+    if start compose.yaml check; then result={SwitchResult.RESTORED}
     else result={SwitchResult.RESTORED_UNHEALTHY}; fi
   else
     compose compose.next.yaml down --remove-orphans
     result={SwitchResult.REMOVED}
   fi
-  rm -f compose.next.yaml
+  rm -f compose.next.yaml check.next
   echo "$result\"""")
 
 
@@ -178,6 +181,16 @@ def parse_switch(output: str) -> tuple[list[str], SwitchResult | None]:
         return lines[:-1], SwitchResult(lines[-1])
     except (IndexError, ValueError):
         return lines, None
+
+
+def remove_script(project: str) -> str:
+    """Remove o container e os arquivos do ambiente. Pode ser repetido sem erro."""
+    return _script(f"""  cd "$HOME/.aponti/{project}" 2>/dev/null || return 0
+  for file in compose.next.yaml compose.yaml; do
+    [ -f "$file" ] || continue
+    docker compose -p {quote(project)} -f "$file" down --remove-orphans || return 1
+  done
+  cd .. && rm -rf {quote(f"./{project}")}""")
 
 
 def container_logs_script(project: str) -> str:

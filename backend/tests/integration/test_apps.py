@@ -389,3 +389,72 @@ async def test_invalid_variable_is_rejected(client, headers, vars_url, change):
 
     assert response.status_code == 422
     assert "valor-sigiloso" not in response.text
+
+
+# --- Edição ---
+
+
+async def test_edits_the_stack(client, headers, create_app):
+    app = await create_app()
+
+    response = await client.patch(
+        f"/apps/{app['id']}", headers=headers["developer"], json={"stack": "Django"}
+    )
+    denied = await client.patch(
+        f"/apps/{app['id']}", headers=headers["viewer"], json={"stack": "x"}
+    )
+
+    assert (response.status_code, response.json()["stack"]) == (200, "Django")
+    assert denied.status_code == 403
+
+
+async def test_edits_only_the_environment_fields_sent(client, headers, create_app, session):
+    app = await create_app()
+
+    response = await client.patch(
+        f"/apps/{app['id']}/envs/staging",
+        headers=headers["developer"],
+        json={"domain": "Novo.example.com", "port": 8080},
+    )
+
+    assert response.status_code == 200
+    (env,) = response.json()["environments"]
+    assert (env["domain"], env["port"], env["branch"]) == ("novo.example.com", 8080, "develop")
+    log = await session.scalar(select(AuditLog).where(AuditLog.action == "app_env_update"))
+    assert log.target == "portal-api (staging)"
+    assert "domain=novo.example.com" in log.details
+
+
+async def test_saving_the_same_domain_is_not_a_conflict(client, headers, create_app):
+    app = await create_app()
+
+    response = await client.patch(
+        f"/apps/{app['id']}/envs/staging",
+        headers=headers["admin"],
+        json={"domain": "staging.example.com", "branch": "main"},
+    )
+
+    assert response.status_code == 200
+
+
+async def test_invalid_environment_edits(client, headers, create_app, env_body):
+    app = await create_app()
+    await client.post(f"/apps/{app['id']}/envs", headers=headers["admin"], json=env_body)
+
+    async def status(env="staging", role="admin", **body):
+        url = f"/apps/{app['id']}/envs/{env}"
+        return (await client.patch(url, headers=headers[role], json=body)).status_code
+
+    assert await status(domain="api.example.com") == 409
+    assert await status(port=0) == 422
+    assert await status(env="dev", port=80) == 404
+    assert await status(env="prod", role="developer", port=80) == 403
+
+
+async def test_server_in_use_cannot_be_deleted(client, headers, create_app, server):
+    await create_app()
+
+    response = await client.delete(f"/servers/{server.id}", headers=headers["admin"])
+
+    assert response.status_code == 409
+    assert "portal-api (staging)" in response.json()["detail"]

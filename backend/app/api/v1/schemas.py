@@ -163,19 +163,37 @@ class GitHubRepoResponse(CamelModel):
     suggested_image: str
 
 
+ServerName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+# Nome DNS, IPv4 ou IPv6.
+ServerHost = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, pattern=r"^[A-Za-z0-9:][A-Za-z0-9.:-]*$", max_length=255
+    ),
+]
+Port = Annotated[int, Field(ge=1, le=65535)]
+SSHUser = Annotated[str, StringConstraints(pattern=r"^[a-z_][a-z0-9_-]{0,31}$")]
+SSHPrivateKey = Annotated[SecretStr, Field(max_length=20_000)]
+
+
 class ServerCreate(CamelModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-    # Nome DNS, IPv4 ou IPv6.
-    host: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True, pattern=r"^[A-Za-z0-9:][A-Za-z0-9.:-]*$", max_length=255
-        ),
-    ]
-    ssh_port: Annotated[int, Field(ge=1, le=65535)] = 22
-    ssh_user: Annotated[str, StringConstraints(pattern=r"^[a-z_][a-z0-9_-]{0,31}$")]
+    name: ServerName
+    host: ServerHost
+    ssh_port: Port = 22
+    ssh_user: SSHUser
     provider: ServerProvider = ServerProvider.VPS_PROPRIA
-    ssh_private_key: Annotated[SecretStr, Field(max_length=20_000)]
+    ssh_private_key: SSHPrivateKey
+
+
+class ServerUpdate(CamelModel):
+    """Campos ausentes ou nulos ficam como estão."""
+
+    name: ServerName | None = None
+    host: ServerHost | None = None
+    ssh_port: Port | None = None
+    ssh_user: SSHUser | None = None
+    provider: ServerProvider | None = None
+    ssh_private_key: SSHPrivateKey | None = None
 
 
 class ServerResponse(CamelModel):
@@ -238,21 +256,39 @@ Branch = Annotated[
 ]
 
 
+Stack = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
 class AppEnvironmentCreate(CamelModel):
     environment: EnvironmentName
     server_id: str
     branch: Branch
     domain: Domain
-    port: Annotated[int, Field(ge=1, le=65535)]
+    port: Port
     health_path: HealthPath = "/health"
+
+
+class AppEnvironmentUpdate(CamelModel):
+    """Campos ausentes ou nulos ficam como estão. A VPS muda no deploy."""
+
+    branch: Branch | None = None
+    domain: Domain | None = None
+    port: Port | None = None
+    health_path: HealthPath | None = None
 
 
 class AppCreate(AppEnvironmentCreate):
     """Dados da aplicação e do primeiro ambiente dela."""
 
     name: AppName
-    stack: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    stack: Stack
     repo_full_name: RepoFullName
+
+
+class AppUpdate(CamelModel):
+    """Nome e repositório não mudam: identificam os containers e as imagens já publicadas."""
+
+    stack: Stack
 
 
 class AppEnvironmentResponse(CamelModel):

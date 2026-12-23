@@ -11,13 +11,15 @@ from app.api.v1.schemas import (
     SECRET_MASK,
     AppCreate,
     AppEnvironmentCreate,
+    AppEnvironmentUpdate,
     ApplicationResponse,
+    AppUpdate,
     EnvVarResponse,
     EnvVarSave,
 )
 from app.domain.enums import EnvironmentName
 from app.infrastructure.db.models import EnvVar
-from app.services import app_service
+from app.services import app_service, removal_service
 
 router = APIRouter(prefix="/apps", tags=["Aplicações"])
 
@@ -76,6 +78,64 @@ async def add_environment(
     with http_errors():
         return await app_service.add_environment(
             session, app_id, _to_config(request), actor=user.email
+        )
+
+
+@router.patch("/{app_id}", response_model=ApplicationResponse)
+async def update_app(app_id: str, request: AppUpdate, session: SessionDep, user: DeveloperDep):
+    with http_errors():
+        return await app_service.update_app(session, app_id, stack=request.stack, actor=user.email)
+
+
+@router.delete("/{app_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_app(
+    app_id: str, session: SessionDep, user: DeveloperDep, force: bool = False
+) -> None:
+    """Remove a aplicação, os containers e o histórico de deploys.
+
+    Se uma VPS não responder, nada é excluído. Com `force=true`, exclui mesmo assim, e o
+    container pode continuar rodando nela.
+    """
+    with http_errors():
+        app = await app_service.get_app(session, app_id)
+        for env in app.environments:
+            check_environment_permission(user, env.environment)
+        await removal_service.delete_app(session, app, force=force, actor=user.email)
+
+
+@router.patch("/{app_id}/envs/{environment}", response_model=ApplicationResponse)
+async def update_environment(
+    app_id: str,
+    environment: EnvironmentName,
+    request: AppEnvironmentUpdate,
+    session: SessionDep,
+    user: DeveloperDep,
+):
+    """Altera só os campos enviados. Vale a partir do próximo deploy."""
+    check_environment_permission(user, environment)
+    with http_errors():
+        return await app_service.update_environment(
+            session,
+            app_id,
+            environment,
+            request.model_dump(exclude_none=True),
+            actor=user.email,
+        )
+
+
+@router.delete("/{app_id}/envs/{environment}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_environment(
+    app_id: str,
+    environment: EnvironmentName,
+    session: SessionDep,
+    user: DeveloperDep,
+    force: bool = False,
+) -> None:
+    """Remove o ambiente, as variáveis e o container. `force` funciona como em `DELETE /apps`."""
+    check_environment_permission(user, environment)
+    with http_errors():
+        await removal_service.delete_environment(
+            session, app_id, environment, force=force, actor=user.email
         )
 
 

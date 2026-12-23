@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.domain.enums import DeployStatus, EnvironmentName, HealthStatus
 from app.infrastructure.db.models import (
     AppEnvironment,
+    Application,
     AuditLog,
     Deployment,
     EnvVar,
@@ -74,8 +75,10 @@ async def read_container_logs(session: AsyncSession, deployment: Deployment) -> 
     if server is None:
         raise NotFoundError("O servidor deste deploy foi removido.")
     _, secrets = await _load_variables(session, deployment)
-    result = await _run_on_server(
-        session, server, deployer.container_logs_script(_project(deployment))
+    result = await run_on_server(
+        session,
+        server,
+        deployer.container_logs_script(project_name(deployment.app, deployment.environment)),
     )
     if not result.succeeded:
         raise SSHError("Não foi possível ler os logs do container.")
@@ -214,7 +217,7 @@ async def _publish(
     image = f"{deployment.app.ghcr_image}:{deployment.commit_sha}"
 
     _log(deployment, f"Baixando {image} em {server.name}.")
-    pulled = await _run_on_server(
+    pulled = await run_on_server(
         session,
         server,
         deployer.pull_script(
@@ -232,7 +235,7 @@ async def _publish(
         )
 
     release = deployer.Release(
-        project=_project(deployment),
+        project=project_name(deployment.app, deployment.environment),
         image=image,
         host_port=await _reserve_port(session, deployment, server),
         container_port=env.port,
@@ -254,7 +257,7 @@ async def _switch(
 ) -> None:
     same_server = env.server_id == server.id
     try:
-        switched = await _run_on_server(session, server, deployer.switch_script(release))
+        switched = await run_on_server(session, server, deployer.switch_script(release))
     except SSHError:
         # A conexão caiu no meio da troca: não dá para saber qual versão ficou no ar.
         if same_server:
@@ -283,7 +286,7 @@ async def _switch(
     env.last_deploy_at = datetime.now(UTC)
 
 
-async def _run_on_server(session: AsyncSession, server: VpsServer, script: str) -> SSHResult:
+async def run_on_server(session: AsyncSession, server: VpsServer, script: str) -> SSHResult:
     target = build_target(server)
     # Publica os logs até aqui e devolve a conexão do banco durante o SSH.
     await session.commit()
@@ -306,7 +309,7 @@ async def _reserve_port(session: AsyncSession, deployment: Deployment, server: V
     if reserved is not None:
         return reserved
 
-    listening = await _run_on_server(session, server, deployer.LISTENING_SCRIPT)
+    listening = await run_on_server(session, server, deployer.LISTENING_SCRIPT)
     in_use = deployer.parse_listening(listening.output)
     while True:
         taken = await session.scalars(
@@ -408,8 +411,9 @@ def _mask(text: str, secrets: Iterable[str]) -> str:
     return text
 
 
-def _project(deployment: Deployment) -> str:
-    return f"{deployment.app.name}-{deployment.environment}"
+def project_name(app: Application, environment: EnvironmentName) -> str:
+    """Nome do projeto do Compose e da pasta do ambiente na VPS."""
+    return f"{app.name}-{environment}"
 
 
 def _log(deployment: Deployment, *lines: str) -> None:
