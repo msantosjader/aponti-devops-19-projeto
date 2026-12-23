@@ -73,6 +73,7 @@ case "$1" in
     if [ -f "$HOME/registry-down" ]; then echo "manifest unknown"; exit 1; fi
     echo "$3" >> "$HOME/images" ;;
   compose)
+    [ "$2" = version ] && exit 0
     project=$3; file=$5; shift 5
     case "$1" in
       up) cp "$file" "$HOME/running-$project.json" ;;
