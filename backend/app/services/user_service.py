@@ -1,11 +1,13 @@
 from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.enums import UserRole
-from app.infrastructure.db.models import AuditLog, User
+from app.infrastructure.db.models import AuditLog, JobTitle, User
+from app.services.job_title_service import get_job_title
 
 
 class EmailAlreadyRegisteredError(Exception):
@@ -25,9 +27,22 @@ async def list_users(session: AsyncSession) -> Sequence[User]:
 
 
 async def create_user(
-    session: AsyncSession, *, name: str, email: str, role: UserRole, actor: str
+    session: AsyncSession,
+    *,
+    name: str,
+    email: str,
+    role: UserRole,
+    actor: str,
+    phone: str | None = None,
+    job_title_id: str | None = None,
 ) -> User:
-    user = User(name=name, email=email, role=role)
+    user = User(
+        name=name,
+        email=email,
+        phone=phone,
+        role=role,
+        job_title=await _find_job_title(session, job_title_id),
+    )
     session.add(user)
     session.add(
         AuditLog(actor=actor, action="user_create", target=email, details=f"Perfil {role.value}")
@@ -56,35 +71,53 @@ async def ensure_initial_admin(session: AsyncSession, *, name: str, email: str) 
 
 
 async def update_user(
-    session: AsyncSession,
-    user_id: str,
-    *,
-    role: UserRole | None,
-    active: bool | None,
-    actor: User,
+    session: AsyncSession, user_id: str, changes: dict[str, Any], *, actor: User
 ) -> User:
     user = await session.get(User, user_id)
     if user is None:
         raise UserNotFoundError
     # Sem isto, o último admin poderia deixar a plataforma sem ninguém para administrá-la.
-    if user.id == actor.id and (active is False or role not in (None, UserRole.ADMIN)):
+    loses_access = changes.get("active") is False or changes.get("role", user.role) != user.role
+    if user.id == actor.id and loses_access:
         raise SelfLockoutError
 
-    changes = []
-    if role is not None and role != user.role:
-        changes.append(f"perfil {user.role.value} -> {role.value}")
-        user.role = role
-    if active is not None and active != user.active:
-        changes.append("acesso reativado" if active else "acesso revogado")
-        user.active = active
-    if changes:
+    changes = dict(changes)
+    if "job_title_id" in changes:
+        changes["job_title"] = await _find_job_title(session, changes.pop("job_title_id"))
+
+    details = []
+    for field, value in changes.items():
+        previous = getattr(user, field)
+        if value == previous:
+            continue
+        setattr(user, field, value)
+        details.append(_describe_change(field, previous, value))
+    if details:
         session.add(
             AuditLog(
                 actor=actor.email,
                 action="user_update",
                 target=user.email,
-                details=", ".join(changes),
+                details=", ".join(details),
             )
         )
         await session.commit()
     return user
+
+
+async def _find_job_title(session: AsyncSession, job_title_id: str | None) -> JobTitle | None:
+    return await get_job_title(session, job_title_id) if job_title_id is not None else None
+
+
+def _describe_change(field: str, previous: Any, value: Any) -> str:
+    match field:
+        case "role":
+            return f"perfil {previous.value} -> {value.value}"
+        case "active":
+            return "acesso reativado" if value else "acesso revogado"
+        case "job_title":
+            return f"cargo {value.name}" if value else "cargo removido"
+        case "phone":
+            return "telefone alterado"  # dado pessoal: o número não vai para a auditoria
+        case _:
+            return f"{field} alterado"
