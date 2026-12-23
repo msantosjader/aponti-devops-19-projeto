@@ -98,7 +98,7 @@ async def add_environment(
 async def list_env_vars(
     session: AsyncSession, app_id: str, environment: EnvironmentName
 ) -> Sequence[EnvVar]:
-    await _get_app_with_environment(session, app_id, environment)
+    await get_app_with_environment(session, app_id, environment)
     query = select(EnvVar).where(EnvVar.app_id == app_id, EnvVar.environment == environment)
     return (await session.scalars(query.order_by(EnvVar.key))).all()
 
@@ -114,7 +114,7 @@ async def save_env_var(
     actor: str,
 ) -> EnvVar:
     """Cria a variável ou substitui o valor da que já tem essa chave."""
-    app = await _get_app_with_environment(session, app_id, environment)
+    app, _ = await get_app_with_environment(session, app_id, environment)
     env_var = await session.scalar(
         select(EnvVar).where(
             EnvVar.app_id == app_id, EnvVar.environment == environment, EnvVar.key == key
@@ -135,7 +135,7 @@ async def save_env_var(
 async def delete_env_var(
     session: AsyncSession, app_id: str, environment: EnvironmentName, var_id: str, *, actor: str
 ) -> None:
-    app = await _get_app_with_environment(session, app_id, environment)
+    app, _ = await get_app_with_environment(session, app_id, environment)
     env_var = await session.get(EnvVar, var_id)
     # Sem conferir o ambiente, quem só edita staging apagaria uma variável de produção.
     if env_var is None or (env_var.app_id, env_var.environment) != (app_id, environment):
@@ -145,13 +145,14 @@ async def delete_env_var(
     await _commit(session)
 
 
-async def _get_app_with_environment(
+async def get_app_with_environment(
     session: AsyncSession, app_id: str, environment: EnvironmentName
-) -> Application:
+) -> tuple[Application, AppEnvironment]:
     app = await get_app(session, app_id)
-    if not any(env.environment == environment for env in app.environments):
-        raise NotFoundError(f"A aplicação não tem o ambiente {environment}.")
-    return app
+    for env in app.environments:
+        if env.environment == environment:
+            return app, env
+    raise NotFoundError(f"A aplicação não tem o ambiente {environment}.")
 
 
 async def _check_repository_owner(session: AsyncSession, repo_full_name: str) -> None:

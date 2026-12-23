@@ -11,6 +11,7 @@ from app.infrastructure.db.models import AuditLog, VpsServer
 from app.infrastructure.security.crypto import decrypt_secret, encrypt_secret
 from app.infrastructure.ssh.client import (
     SSHError,
+    SSHResult,
     SSHTarget,
     check_private_key,
     host_key_fingerprint,
@@ -75,16 +76,26 @@ async def create_server(
     return server
 
 
-async def check_server(session: AsyncSession, server_id: str, *, actor: str) -> VpsServer:
-    """Conecta na VPS e atualiza status e telemetria. Falha de conexão não é erro da API."""
-    server = await get_server(session, server_id)
-    target = SSHTarget(
+def build_target(server: VpsServer) -> SSHTarget:
+    return SSHTarget(
         host=server.host,
         port=server.ssh_port,
         user=server.ssh_user,
         private_key=decrypt_secret(server.ssh_private_key_encrypted),
         host_key=server.host_key,
     )
+
+
+def remember_host_key(server: VpsServer, result: SSHResult) -> None:
+    """Grava a identidade apresentada; `run_script` já recusou se ela tiver mudado."""
+    server.host_key = result.host_key
+    server.host_key_fingerprint = host_key_fingerprint(result.host_key)
+
+
+async def check_server(session: AsyncSession, server_id: str, *, actor: str) -> VpsServer:
+    """Conecta na VPS e atualiza status e telemetria. Falha de conexão não é erro da API."""
+    server = await get_server(session, server_id)
+    target = build_target(server)
     # Devolve a conexão do banco: o SSH pode levar dezenas de segundos.
     await session.commit()
 
@@ -96,8 +107,7 @@ async def check_server(session: AsyncSession, server_id: str, *, actor: str) -> 
     else:
         server.status = ServerStatus.ONLINE
         server.last_error = None
-        server.host_key = result.host_key
-        server.host_key_fingerprint = host_key_fingerprint(result.host_key)
+        remember_host_key(server, result)
         for field, value in asdict(parse_telemetry(result.output)).items():
             setattr(server, field, value)
     server.last_checked_at = datetime.now(UTC)

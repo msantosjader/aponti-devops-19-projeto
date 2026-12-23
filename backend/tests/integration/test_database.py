@@ -19,6 +19,7 @@ from app.infrastructure.db.models import (
 EXPECTED_TABLES = {
     "users",
     "job_titles",
+    "server_ports",
     "magic_link_tokens",
     "github_integrations",
     "vps_servers",
