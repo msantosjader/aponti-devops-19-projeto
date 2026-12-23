@@ -115,6 +115,9 @@ class VpsServer(Base):
     ssh_port: Mapped[int] = mapped_column(default=22)
     ssh_user: Mapped[str] = mapped_column(String(64))
     ssh_private_key_encrypted: Mapped[str] = mapped_column(Text)
+    # Identidade gravada na primeira conexão e exigida nas seguintes.
+    host_key: Mapped[str | None] = mapped_column(Text)
+    host_key_fingerprint: Mapped[str | None] = mapped_column(String(100))
     provider: Mapped[ServerProvider] = mapped_column(
         _enum(ServerProvider, "provider"), default=ServerProvider.VPS_PROPRIA
     )
@@ -136,6 +139,7 @@ class VpsServer(Base):
     security_updates: Mapped[int | None]
     reboot_required: Mapped[bool | None]
     last_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    last_error: Mapped[str | None] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
 

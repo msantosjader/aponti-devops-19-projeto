@@ -11,6 +11,7 @@ from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.github import router as github_router
 from app.api.v1.endpoints.integrations import router as integrations_router
 from app.api.v1.endpoints.job_titles import router as job_titles_router
+from app.api.v1.endpoints.servers import router as servers_router
 from app.api.v1.endpoints.users import router as users_router
 from app.core.config import settings
 from app.infrastructure.db.session import SessionLocal
@@ -51,6 +52,7 @@ app.include_router(users_router, prefix="/api/v1")
 app.include_router(job_titles_router, prefix="/api/v1")
 app.include_router(integrations_router, prefix="/api/v1")
 app.include_router(github_router, prefix="/api/v1")
+app.include_router(servers_router, prefix="/api/v1")
 
 
 @app.exception_handler(RequestValidationError)
