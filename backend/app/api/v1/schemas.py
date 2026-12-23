@@ -15,7 +15,14 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
-from app.domain.enums import IntegrationStatus, ServerProvider, ServerStatus, UserRole
+from app.domain.enums import (
+    EnvironmentName,
+    HealthStatus,
+    IntegrationStatus,
+    ServerProvider,
+    ServerStatus,
+    UserRole,
+)
 
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -196,3 +203,101 @@ class ServerResponse(CamelModel):
     pending_updates: int | None
     security_updates: int | None
     reboot_required: bool | None
+
+
+# Estes valores vão para comandos na VPS e para o Nginx; por isso os formatos restritos.
+AppName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$")]
+RepoFullName = Annotated[
+    str,
+    StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{0,99}[A-Za-z0-9_-]$"),
+]
+Domain = Annotated[
+    str,
+    # O formato é conferido antes da conversão para minúsculas.
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=253,
+        pattern=r"^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
+    ),
+]
+HealthPath = Annotated[str, StringConstraints(max_length=255, pattern=r"^/[A-Za-z0-9._~/-]*$")]
+
+
+def _check_branch(value: str) -> str:
+    if ".." in value:
+        raise ValueError("Nome de branch inválido.")
+    return value
+
+
+Branch = Annotated[
+    str,
+    StringConstraints(max_length=255, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]*$"),
+    AfterValidator(_check_branch),
+]
+
+
+class AppEnvironmentCreate(CamelModel):
+    environment: EnvironmentName
+    server_id: str
+    branch: Branch
+    domain: Domain
+    port: Annotated[int, Field(ge=1, le=65535)]
+    health_path: HealthPath = "/health"
+
+
+class AppCreate(AppEnvironmentCreate):
+    """Dados da aplicação e do primeiro ambiente dela."""
+
+    name: AppName
+    stack: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    repo_full_name: RepoFullName
+
+
+class AppEnvironmentResponse(CamelModel):
+    environment: EnvironmentName
+    server_id: str
+    branch: str
+    domain: str
+    port: int
+    health_path: str
+    health_status: HealthStatus
+    current_version: str | None
+    last_deploy_at: datetime | None
+
+
+class ApplicationResponse(CamelModel):
+    id: str
+    name: str
+    stack: str
+    repo_full_name: str
+    ghcr_image: str
+    environments: list[AppEnvironmentResponse]
+
+
+SECRET_MASK = "••••••••"  # noqa: S105  # nosec B105
+
+
+def _check_env_value(value: str) -> str:
+    if "\0" in value:
+        raise ValueError("O valor não pode conter caracteres nulos.")
+    if value == SECRET_MASK:
+        raise ValueError("Informe o valor real; o recebido é a máscara de um segredo.")
+    return value
+
+
+class EnvVarSave(CamelModel):
+    key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")]
+    value: Annotated[str, StringConstraints(max_length=10_000), AfterValidator(_check_env_value)]
+    # Na dúvida, esconde: marcar um segredo como público é o erro que custa caro.
+    is_secret: bool = True
+
+
+class EnvVarResponse(CamelModel):
+    id: str
+    app_id: str
+    environment: EnvironmentName
+    key: str
+    value: str
+    is_secret: bool
+    updated_at: datetime

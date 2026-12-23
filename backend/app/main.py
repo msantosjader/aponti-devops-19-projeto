@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.v1.endpoints.apps import router as apps_router
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.github import router as github_router
 from app.api.v1.endpoints.integrations import router as integrations_router
@@ -53,6 +54,7 @@ app.include_router(job_titles_router, prefix="/api/v1")
 app.include_router(integrations_router, prefix="/api/v1")
 app.include_router(github_router, prefix="/api/v1")
 app.include_router(servers_router, prefix="/api/v1")
+app.include_router(apps_router, prefix="/api/v1")
 
 
 @app.exception_handler(RequestValidationError)

@@ -103,7 +103,7 @@
 - **Critério de aceite:** Testes unitários de parsing das saídas Linux e teste de integração com mock de `asyncssh` cobrindo VPS online e VPS inacessível (timeout/erro SSH → `status="offline"`).
 
 ### TASK-06: CRUD de Aplicações, Ambientes e Variáveis de Ambiente (`RF04`, `RF05`)
-- [ ] **Assumir TASK-06**
+- [x] **Assumir TASK-06**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/apps.py`
   - `backend/app/api/v1/endpoints/envs.py`
