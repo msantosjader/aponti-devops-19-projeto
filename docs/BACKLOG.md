@@ -12,7 +12,7 @@
 ## 1. Fundação & Limpeza do Backend (Prioridade Alta — Executar Primeiro)
 
 ### TASK-01: Remover legado do escopo antigo (Bedrock / `/provision`)
-- [ ] **Assumir TASK-01**
+- [x] **Assumir TASK-01**
 - **Arquivos alvo:**
   - `backend/pyproject.toml` e `backend/uv.lock`
   - `backend/app/api/v1/endpoints/provision.py` (remover)
@@ -27,7 +27,7 @@
 - **Critério de aceite:** `uv sync --locked`, `ruff`, `pytest` e `bandit` passam sem `boto3` nem referências a Bedrock/provision.
 
 ### TASK-02: Configurar banco de dados, migrations e criptografia (`RNF01`)
-- [ ] **Assumir TASK-02**
+- [x] **Assumir TASK-02**
 - **Arquivos alvo:**
   - `backend/app/core/config.py` e `backend/.env.example`
   - `backend/app/infrastructure/db/` (`session.py`, `models.py`)

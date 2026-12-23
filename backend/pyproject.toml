@@ -1,14 +1,20 @@
 [project]
 name = "aponti-backend"
 version = "0.1.0"
-description = "API do Aponti DevOps: provisionamento e deploy de infraestrutura via linguagem natural"
+description = "API do Aponti DevOps: deploy automatizado e gerenciamento de aplicações"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "boto3>=1.44.19",
+    "aiosqlite>=0.22.1",
+    "alembic>=1.20.1",
+    "asyncssh>=2.25.0",
+    "cryptography>=51.0.1",
     "fastapi>=0.165.0",
+    "httpx>=0.29.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
+    "pyjwt>=2.15.1",
+    "sqlalchemy[asyncio]>=2.0",
     "structlog>=26.1.0",
     "uvicorn[standard]>=0.54.0",
 ]
@@ -39,7 +45,12 @@ target-version = "py313"
 select = ["E", "F", "I", "B", "S", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]   # assert é o jeito normal de testar no pytest
+# assert é o jeito normal de testar no pytest; as senhas dos testes são fictícias
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.isort]
+# A pasta backend/alembic faria o Ruff tratar a biblioteca como código do projeto.
+known-third-party = ["alembic"]
 
 [tool.bandit]
 exclude_dirs = ["tests", ".venv"]

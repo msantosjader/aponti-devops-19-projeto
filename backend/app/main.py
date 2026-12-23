@@ -1,14 +1,10 @@
 from fastapi import FastAPI
 
-from app.api.v1.endpoints.provision import router as provision_router
-
 app = FastAPI(
-    title="Aponti DevOps Agent API",
+    title="Aponti DevOps API",
     version="0.1.0",
-    description="API para provisionamento de infraestrutura via agente de IA",
+    description="API da plataforma de deploy automatizado e gerenciamento de aplicações",
 )
-
-app.include_router(provision_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["Infra"])
