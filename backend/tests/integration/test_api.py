@@ -11,8 +11,8 @@ def test_health_check():
     assert response.json() == {"status": "ok"}
 
 
-def test_provision_invalid_provider():
+def test_legacy_provision_route_is_gone():
     response = client.post(
-        "/api/v1/provision", json={"prompt": "Quero um servidor", "provider": "invalid"}
+        "/api/v1/provision", json={"prompt": "Quero um servidor", "provider": "vps"}
     )
-    assert response.status_code == 422
+    assert response.status_code == 404
