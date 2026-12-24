@@ -4,7 +4,7 @@ Interface web construída com React e Vite para o assistente conversacional de i
 
 ## 🧱 Stack
 
-- **React** + **Vite** (JavaScript/JSX; migração para TypeScript planejada)
+- **React** + **Vite** (TypeScript)
 - **Qualidade:** ESLint e Prettier
 - **Container:** Docker (Nginx Alpine, usuário não privilegiado na porta `8080`)
 
@@ -17,12 +17,14 @@ cp .env.example .env
 npm run dev
 ```
 
-Aplicação disponível em `http://localhost:5173`.
+Aplicação disponível em `http://localhost:3000`.
 
 ## 🧪 Verificações
 
 ```bash
+npm run typecheck
 npm run lint
+npm test
 npm run build
 ```
 

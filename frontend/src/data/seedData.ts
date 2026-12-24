@@ -1,7 +1,6 @@
 import type {
   Application,
   AuditLog,
-  AuthUser,
   Deployment,
   EnvVarItem,
   GitHubIntegration,
@@ -10,20 +9,14 @@ import type {
   VpsServer,
 } from '../types/domain';
 
-export const mockUser: AuthUser = {
-  email: 'jader@terabits.com.br',
-  name: 'Jader Santos',
-  role: 'admin',
-};
-
-export const mockManagedUsers: ManagedUser[] = [
+export const SEED_USERS: ManagedUser[] = [
   {
     id: 'usr-01',
     name: 'Jader Santos',
     email: 'jader@terabits.com.br',
     role: 'admin',
     active: true,
-    lastLoginAt: '17/12 14:05',
+    lastLoginAt: '22/12 08:05',
   },
   {
     id: 'usr-02',
@@ -31,7 +24,7 @@ export const mockManagedUsers: ManagedUser[] = [
     email: 'walisson@terabits.com.br',
     role: 'developer',
     active: true,
-    lastLoginAt: '17/12 13:40',
+    lastLoginAt: '21/12 17:40',
   },
   {
     id: 'usr-03',
@@ -39,28 +32,36 @@ export const mockManagedUsers: ManagedUser[] = [
     email: 'plinio@terabits.com.br',
     role: 'developer',
     active: true,
-    lastLoginAt: '17/12 11:20',
+    lastLoginAt: '21/12 15:20',
   },
   {
     id: 'usr-04',
     name: 'Suporte Terabits',
     email: 'suporte@terabits.com.br',
     role: 'viewer',
+    active: true,
+    lastLoginAt: '20/12 11:15',
+  },
+  {
+    id: 'usr-05',
+    name: 'Auditoria Externa',
+    email: 'auditoria@terabits.com.br',
+    role: 'viewer',
     active: false,
     lastLoginAt: '10/12 09:15',
   },
 ];
 
-export const mockGitHubIntegration: GitHubIntegration = {
+export const SEED_GITHUB_INTEGRATION: GitHubIntegration = {
   organization: 'terabits-software',
   tokenMasked: 'github_pat_11A8X••••••••••••••••••••••9Z2k',
   status: 'connected',
   scopes: ['repo:read', 'read:packages (GHCR)'],
-  updatedAt: '17/12 09:30',
+  updatedAt: '20/12 09:30',
   updatedBy: 'jader@terabits.com.br',
 };
 
-export const mockServers: VpsServer[] = [
+export const SEED_SERVERS: VpsServer[] = [
   {
     id: 'srv-01',
     name: 'vps-prod-01',
@@ -78,7 +79,7 @@ export const mockServers: VpsServer[] = [
     diskUsedGb: 48,
     diskTotalGb: 160,
     uptime: '27d 14h 12m',
-    lastBootAt: '20/11 00:40',
+    lastBootAt: '24/11 18:40',
     pendingUpdates: 3,
     securityUpdates: 1,
     rebootRequired: false,
@@ -101,7 +102,7 @@ export const mockServers: VpsServer[] = [
     diskUsedGb: 26,
     diskTotalGb: 80,
     uptime: '9d 04h 51m',
-    lastBootAt: '08/12 10:02',
+    lastBootAt: '13/12 03:15',
     pendingUpdates: 11,
     securityUpdates: 4,
     rebootRequired: true,
@@ -132,7 +133,7 @@ export const mockServers: VpsServer[] = [
   },
 ];
 
-export const mockGitHubRepos: GitHubRepoOption[] = [
+export const SEED_GITHUB_REPOS: GitHubRepoOption[] = [
   {
     fullName: 'terabits-software/portal-clientes-api',
     defaultBranch: 'main',
@@ -159,7 +160,7 @@ export const mockGitHubRepos: GitHubRepoOption[] = [
   },
 ];
 
-export const mockApps: Application[] = [
+export const SEED_APPS: Application[] = [
   {
     id: 'app-01',
     name: 'portal-clientes-api',
@@ -176,7 +177,7 @@ export const mockApps: Application[] = [
         healthPath: '/health',
         healthStatus: 'healthy',
         currentVersion: 'v1.8.4 (8f2a9c1)',
-        lastDeployAt: '17/12 13:40',
+        lastDeployAt: '21/12 13:40',
       },
       {
         environment: 'staging',
@@ -187,14 +188,14 @@ export const mockApps: Application[] = [
         healthPath: '/health',
         healthStatus: 'healthy',
         currentVersion: 'v1.9.0-rc2 (3b91e04)',
-        lastDeployAt: '17/12 14:05',
+        lastDeployAt: '21/12 16:05',
       },
     ],
   },
   {
     id: 'app-02',
     name: 'portal-clientes-web',
-    stack: 'Next.js / Tailwind',
+    stack: 'React / TypeScript',
     repoFullName: 'terabits-software/portal-clientes-web',
     ghcrImage: 'ghcr.io/terabits-software/portal-clientes-web',
     environments: [
@@ -207,7 +208,7 @@ export const mockApps: Application[] = [
         healthPath: '/',
         healthStatus: 'healthy',
         currentVersion: 'v2.4.1 (c41d08e)',
-        lastDeployAt: '16/12 18:12',
+        lastDeployAt: '20/12 18:12',
       },
     ],
   },
@@ -227,7 +228,7 @@ export const mockApps: Application[] = [
         healthPath: '/actuator/health',
         healthStatus: 'unhealthy',
         currentVersion: 'v1.2.9 (a17f55b)',
-        lastDeployAt: '17/12 11:20',
+        lastDeployAt: '21/12 11:20',
       },
       {
         environment: 'dev',
@@ -238,30 +239,30 @@ export const mockApps: Application[] = [
         healthPath: '/actuator/health',
         healthStatus: 'healthy',
         currentVersion: 'v1.2.8 (9e0411a)',
-        lastDeployAt: '15/12 16:45',
+        lastDeployAt: '19/12 16:45',
       },
     ],
   },
 ];
 
-export const mockEnvVars: EnvVarItem[] = [
+export const SEED_ENV_VARS: EnvVarItem[] = [
   {
     id: 'env-01',
     appId: 'app-01',
     environment: 'prod',
     key: 'DATABASE_URL',
-    value: 'postgres://terabits:s3cr3t@10.0.1.12:5432/portal_prod',
+    value: '••••••••',
     isSecret: true,
-    updatedAt: '17/12 10:15',
+    updatedAt: '21/12 10:15',
   },
   {
     id: 'env-02',
     appId: 'app-01',
     environment: 'prod',
     key: 'JWT_SECRET',
-    value: 'tb_live_99182381923819283_prod_key',
+    value: '••••••••',
     isSecret: true,
-    updatedAt: '14/12 09:00',
+    updatedAt: '18/12 09:00',
   },
   {
     id: 'env-03',
@@ -270,7 +271,7 @@ export const mockEnvVars: EnvVarItem[] = [
     key: 'NODE_ENV',
     value: 'production',
     isSecret: false,
-    updatedAt: '10/12 14:30',
+    updatedAt: '15/12 14:30',
   },
   {
     id: 'env-04',
@@ -279,7 +280,7 @@ export const mockEnvVars: EnvVarItem[] = [
     key: 'NODE_ENV',
     value: 'staging',
     isSecret: false,
-    updatedAt: '16/12 11:20',
+    updatedAt: '20/12 11:20',
   },
   {
     id: 'env-05',
@@ -288,11 +289,20 @@ export const mockEnvVars: EnvVarItem[] = [
     key: 'SPRING_PROFILES_ACTIVE',
     value: 'prod',
     isSecret: false,
-    updatedAt: '12/12 17:00',
+    updatedAt: '16/12 17:00',
+  },
+  {
+    id: 'env-06',
+    appId: 'app-03',
+    environment: 'prod',
+    key: 'SEFAZ_CERT_PASSWORD',
+    value: '••••••••',
+    isSecret: true,
+    updatedAt: '16/12 17:02',
   },
 ];
 
-export const mockDeployments: Deployment[] = [
+export const SEED_DEPLOYMENTS: Deployment[] = [
   {
     id: 'dep-104',
     appId: 'app-01',
@@ -304,17 +314,17 @@ export const mockDeployments: Deployment[] = [
     commitMessage: 'feat: webhook de cobrança Pix',
     status: 'success',
     healthStatus: 'healthy',
-    triggeredBy: '@jader-terabits',
-    startedAt: '17/12 14:05',
+    triggeredBy: 'jader@terabits.com.br',
+    startedAt: '21/12 16:05',
     durationSeconds: 38,
     logs: [
-      '[14:05:01] Conectando via SSH em deploy@177.54.142.49:2222...',
-      '[14:05:02] Autenticando no GHCR (ghcr.io/terabits-software)... OK',
-      '[14:05:08] Pull da imagem ghcr.io/terabits-software/portal-clientes-api:3b91e04 concluído',
-      '[14:05:14] Injetando 1 variável de ambiente cifrada em .env.staging',
-      '[14:05:22] docker compose -p portal-clientes-api-staging up -d --remove-orphans',
-      '[14:05:35] Validando health check GET http://127.0.0.1:3000/health -> HTTP 200 OK',
-      '[14:05:39] Deploy finalizado com sucesso em 38s.',
+      '[16:05:01] Conectando via SSH em deploy@177.54.142.49:2222...',
+      '[16:05:02] Autenticando no GHCR (ghcr.io/terabits-software)... OK',
+      '[16:05:08] Pull da imagem ghcr.io/terabits-software/portal-clientes-api:3b91e04 concluído',
+      '[16:05:14] Injetando 1 variável de ambiente em .env.staging',
+      '[16:05:22] docker compose -p portal-clientes-api-staging up -d --remove-orphans',
+      '[16:05:35] Validando health check GET http://127.0.0.1:3000/health -> HTTP 200 OK',
+      '[16:05:39] Deploy finalizado com sucesso em 38s.',
     ],
   },
   {
@@ -328,8 +338,8 @@ export const mockDeployments: Deployment[] = [
     commitMessage: 'fix: timeout na consulta de boletos',
     status: 'success',
     healthStatus: 'healthy',
-    triggeredBy: '@walisson-dev',
-    startedAt: '17/12 13:40',
+    triggeredBy: 'walisson@terabits.com.br',
+    startedAt: '21/12 13:40',
     durationSeconds: 44,
     logs: [
       '[13:40:00] Conectando via SSH em deploy@177.54.142.18:22...',
@@ -350,8 +360,8 @@ export const mockDeployments: Deployment[] = [
     commitMessage: 'perf: cache Redis em listagem de faturas',
     status: 'success',
     healthStatus: 'healthy',
-    triggeredBy: '@jader-terabits',
-    startedAt: '15/12 17:10',
+    triggeredBy: 'jader@terabits.com.br',
+    startedAt: '19/12 17:10',
     durationSeconds: 41,
     logs: [
       '[17:10:00] Conectando via SSH em deploy@177.54.142.18:22...',
@@ -370,15 +380,15 @@ export const mockDeployments: Deployment[] = [
     commitMessage: 'refactor: atualização Spring Boot 3.4',
     status: 'failed',
     healthStatus: 'unhealthy',
-    triggeredBy: '@plinio-ops',
-    startedAt: '17/12 11:20',
+    triggeredBy: 'jader@terabits.com.br',
+    startedAt: '21/12 11:20',
     durationSeconds: 52,
     logs: [
       '[11:20:01] Conectando via SSH em deploy@177.54.142.18:22...',
       '[11:20:19] Pull da imagem ghcr.io/terabits-software/faturamento-service:a17f55b concluído',
       '[11:20:25] Subindo container faturamento-service-prod...',
       '[11:20:51] ERRO: Health check /actuator/health falhou após 3 tentativas (HTTP 503)',
-      '[11:20:52] Sugestão: execute Rollback para v1.2.8 (9e0411a).',
+      '[11:20:52] Sugestão: execute Rollback em 1 clique para v1.2.8 (9e0411a).',
     ],
   },
   {
@@ -392,52 +402,55 @@ export const mockDeployments: Deployment[] = [
     commitMessage: 'feat: exportação CSV de notas fiscais',
     status: 'success',
     healthStatus: 'healthy',
-    triggeredBy: '@jader-terabits',
-    startedAt: '12/12 17:05',
+    triggeredBy: 'jader@terabits.com.br',
+    startedAt: '16/12 17:05',
     durationSeconds: 47,
     logs: [
-      '[12/12 17:05:00] Deploy concluído. Health check /actuator/health -> HTTP 200 OK',
+      '[17:05:00] Conectando via SSH em deploy@177.54.142.18:22...',
+      '[17:05:21] Pull da imagem ghcr.io/terabits-software/faturamento-service:9e0411a concluído',
+      '[17:05:45] Health check /actuator/health -> HTTP 200 OK',
+      '[17:05:47] Deploy finalizado com sucesso em 47s.',
     ],
   },
 ];
 
-export const mockAuditLogs: AuditLog[] = [
+export const SEED_AUDIT_LOGS: AuditLog[] = [
   {
     id: 'aud-01',
-    timestamp: '17/12 14:05',
-    actor: '@jader-terabits',
+    timestamp: '21/12 16:05',
+    actor: 'jader@terabits.com.br',
     action: 'deploy',
     target: 'portal-clientes-api (staging)',
     details: 'Deploy v1.9.0-rc2 (3b91e04) na vps-staging-01 concluído em 38s',
   },
   {
     id: 'aud-02',
-    timestamp: '17/12 13:40',
-    actor: '@walisson-dev',
+    timestamp: '21/12 13:40',
+    actor: 'walisson@terabits.com.br',
     action: 'deploy',
     target: 'portal-clientes-api (prod)',
     details: 'Deploy v1.8.4 (8f2a9c1) na vps-prod-01 concluído em 44s',
   },
   {
     id: 'aud-03',
-    timestamp: '17/12 11:20',
-    actor: '@plinio-ops',
+    timestamp: '21/12 11:20',
+    actor: 'jader@terabits.com.br',
     action: 'deploy',
     target: 'faturamento-service (prod)',
-    details: 'Falha no health check da versão v1.2.9 (a17f55b)',
+    details: 'Falha no health check da versão v1.2.9 (a17f55b) — HTTP 503',
   },
   {
     id: 'aud-04',
-    timestamp: '17/12 10:15',
-    actor: '@jader-terabits',
+    timestamp: '21/12 10:15',
+    actor: 'jader@terabits.com.br',
     action: 'env_update',
     target: 'portal-clientes-api (prod)',
-    details: 'Variável DATABASE_URL atualizada (valor cifrado)',
+    details: 'Variável DATABASE_URL atualizada (cifrada em repouso)',
   },
   {
     id: 'aud-05',
-    timestamp: '16/12 19:02',
-    actor: '@plinio-ops',
+    timestamp: '20/12 19:02',
+    actor: 'plinio@terabits.com.br',
     action: 'server_test',
     target: 'vps-prod-01',
     details: 'Teste SSH OK — Docker 27.3.1 / Compose v2.29.7',

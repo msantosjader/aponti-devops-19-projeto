@@ -8,6 +8,18 @@ export type HealthStatus = 'healthy' | 'unhealthy' | 'unknown';
 
 export type UserRole = 'admin' | 'developer' | 'viewer';
 
+export type AuditAction =
+  | 'deploy'
+  | 'rollback'
+  | 'env_update'
+  | 'server_create'
+  | 'server_test'
+  | 'user_create'
+  | 'user_update'
+  | 'integration_update'
+  | 'provision'
+  | 'login';
+
 export interface AuthUser {
   email: string;
   name: string;
@@ -108,7 +120,7 @@ export interface AuditLog {
   id: string;
   timestamp: string;
   actor: string;
-  action: 'deploy' | 'rollback' | 'env_update' | 'server_create' | 'server_test' | 'login';
+  action: AuditAction;
   target: string;
   details: string;
 }
@@ -118,4 +130,31 @@ export interface GitHubRepoOption {
   defaultBranch: string;
   branches: string[];
   suggestedImage: string;
+}
+
+export interface ProvisionRequest {
+  prompt: string;
+  provider: 'vps' | 'aws';
+}
+
+export interface ProvisionPlan {
+  provider: string;
+  resources: string[];
+  os?: string;
+  packages?: string[];
+  ports?: number[];
+  terraformSnippet?: string;
+}
+
+export interface ProvisionResponse {
+  status: string;
+  message: string;
+  plan: ProvisionPlan | null;
+}
+
+export type ConnectionMode = 'local' | 'api';
+
+export interface ApiSettings {
+  mode: ConnectionMode;
+  baseUrl: string;
 }

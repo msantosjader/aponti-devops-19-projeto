@@ -1,195 +1,388 @@
-import { ArrowUpRight, Box, GitBranch, Plus, X } from 'lucide-react';
+import { ArrowRight, Box, Check, Copy, GitBranch, Plus, Search, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { StatusBadge } from '../components/StatusBadge';
+import { StatusIndicator } from '../components/StatusIndicator';
 import { platformService } from '../services/platformService';
 import type {
   Application,
+  AuthUser,
   EnvironmentName,
   GitHubRepoOption,
   VpsServer,
 } from '../types/domain';
+import { validateAppInput } from '../utils/filters';
+import { canCreateApp } from '../utils/rbac';
 
-export function AppsPage() {
+interface AppsPageProps {
+  user: AuthUser;
+}
+
+type AppHealthFilter = 'all' | 'healthy' | 'unhealthy';
+
+export function AppsPage({ user }: AppsPageProps) {
   const [apps, setApps] = useState<Application[]>([]);
   const [servers, setServers] = useState<VpsServer[]>([]);
   const [repos, setRepos] = useState<GitHubRepoOption[]>([]);
-  const [showModal, setShowModal] = useState(false);
+  const [search, setSearch] = useState('');
+  const [healthFilter, setHealthFilter] = useState<AppHealthFilter>('all');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
 
-  const [selectedRepo, setSelectedRepo] = useState('');
+  // Create app form state
+  const [name, setName] = useState('');
+  const [stack, setStack] = useState('Node.js / TypeScript');
+  const [repoFullName, setRepoFullName] = useState('');
   const [branch, setBranch] = useState('main');
-  const [stack, setStack] = useState('Node.js / NestJS');
   const [environment, setEnvironment] = useState<EnvironmentName>('staging');
   const [serverId, setServerId] = useState('');
   const [domain, setDomain] = useState('');
   const [port, setPort] = useState('3000');
-
-  const loadData = async () => {
-    const [appList, srvList, repoList] = await Promise.all([
-      platformService.listApps(),
-      platformService.listServers(),
-      platformService.listGitHubRepos(),
-    ]);
-    setApps(appList);
-    setServers(srvList);
-    setRepos(repoList);
-    if (!selectedRepo && repoList[0]) {
-      setSelectedRepo(repoList[0].fullName);
-      setBranch(repoList[0].defaultBranch);
-    }
-    if (!serverId && srvList[0]) {
-      setServerId(srvList[0].id);
-    }
-  };
+  const [healthPath, setHealthPath] = useState('/health');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([
+    Promise.all([
       platformService.listApps(),
       platformService.listServers(),
       platformService.listGitHubRepos(),
-    ]).then(([appList, srvList, repoList]) => {
-      if (!active) return;
-      setApps(appList);
-      setServers(srvList);
-      setRepos(repoList);
-      if (repoList[0]) {
-        setSelectedRepo(repoList[0].fullName);
-        setBranch(repoList[0].defaultBranch);
-      }
-      if (srvList[0]) {
-        setServerId(srvList[0].id);
-      }
-    });
+    ])
+      .then(([appList, srvList, repoList]) => {
+        if (!active) return;
+        setApps(appList);
+        setServers(srvList);
+        setRepos(repoList);
+        if (repoList[0]) {
+          setRepoFullName(repoList[0].fullName);
+          setBranch(repoList[0].defaultBranch);
+        }
+        const firstOnline = srvList.find((s) => s.status === 'online') ?? srvList[0];
+        if (firstOnline) setServerId(firstOnline.id);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
   }, []);
 
-  const currentRepo = repos.find((r) => r.fullName === selectedRepo);
+  const selectedRepo = repos.find((r) => r.fullName === repoFullName);
 
-  const handleCreate = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!selectedRepo || !serverId) return;
-    const shortName = selectedRepo.split('/')[1] ?? selectedRepo;
-    await platformService.createApp({
-      name: shortName,
-      stack,
-      repoFullName: selectedRepo,
-      branch,
-      environment,
-      serverId,
-      domain: domain.trim() || `${shortName}.terabits.com.br`,
-      port: Number(port) || 3000,
-    });
-    setDomain('');
-    setShowModal(false);
-    await loadData();
+  const handleRepoChange = (newRepoFullName: string) => {
+    setRepoFullName(newRepoFullName);
+    const repo = repos.find((r) => r.fullName === newRepoFullName);
+    if (repo) {
+      setBranch(repo.defaultBranch);
+      const slug = repo.fullName.split('/')[1] ?? '';
+      if (!name.trim() && slug) {
+        setName(slug);
+      }
+      if (!domain.trim() && slug) {
+        setDomain(`${slug}.terabits.com.br`);
+      }
+    }
   };
 
-  const serverNameById = (id: string) =>
-    servers.find((s) => s.id === id)?.name ?? id;
+  const handleCreateApp = async (e: FormEvent) => {
+    e.preventDefault();
+    const parsedPort = Number(port);
+    const err = validateAppInput({
+      name,
+      stack,
+      repoFullName,
+      branch,
+      serverId,
+      domain,
+      port: parsedPort,
+      healthPath,
+    });
+    if (err) {
+      setFormError(err);
+      return;
+    }
+
+    setFormError(null);
+    setSaving(true);
+    try {
+      const created = await platformService.createApp({
+        name,
+        stack,
+        repoFullName,
+        branch,
+        environment,
+        serverId,
+        domain,
+        port: parsedPort,
+        healthPath,
+      });
+      setApps((prev) => [created, ...prev]);
+      setModalOpen(false);
+      setName('');
+      setDomain('');
+    } catch (e2: unknown) {
+      setFormError(e2 instanceof Error ? e2.message : 'Erro ao criar aplicação.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCopyImage = async (appId: string, ghcrImage: string) => {
+    try {
+      await navigator.clipboard.writeText(ghcrImage);
+      setCopiedId(appId);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const filteredApps = apps.filter((app) => {
+    const q = search.trim().toLowerCase();
+    if (
+      q &&
+      !`${app.name} ${app.stack} ${app.repoFullName} ${app.ghcrImage}`.toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    if (healthFilter === 'unhealthy') {
+      return app.environments.some((e) => e.healthStatus === 'unhealthy');
+    }
+    if (healthFilter === 'healthy') {
+      return app.environments.every((e) => e.healthStatus === 'healthy');
+    }
+    return true;
+  });
+
+  const serverNameById = (id: string) => servers.find((s) => s.id === id)?.name ?? id;
 
   return (
-    <>
-      <div className="page-header">
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="page-title">Aplicações &amp; Ambientes (RF03)</h1>
-          <p className="page-desc">
-            Conecte repositórios do GitHub, defina ambientes e escolha em qual VPS cada um roda.
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+            Aplicações & Ambientes
+          </h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Serviços conectados ao GitHub e GHCR com ambientes isolados por container e domínio.
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setShowModal(true)}>
-          <Plus size={16} />
-          Nova Aplicação
-        </button>
+
+        {canCreateApp(user.role) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFormError(null);
+              setModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-[0_8px_24px_-6px_rgba(37,99,235,0.7)] transition-all whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <Plus size={15} aria-hidden="true" />
+            <span>Nova Aplicação</span>
+          </button>
+        )}
       </div>
 
-      <div className="card-grid">
-        {apps.map((app) => (
-          <div key={app.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                <div className="brand-icon">
-                  <Box size={17} />
-                </div>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '1rem' }}>{app.name}</div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{app.stack}</div>
-                </div>
-              </div>
-              <Link to={`/apps/${app.id}`} className="btn btn-secondary btn-sm">
-                Abrir <ArrowUpRight size={14} />
-              </Link>
-            </div>
+      {/* Search & Health Filter Bar */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
+          <Search
+            size={15}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filtrar por nome, stack ou repositório..."
+            aria-label="Filtrar aplicações"
+            className="w-full pl-9 pr-3.5 py-2 text-sm input-dark rounded-lg"
+          />
+        </div>
 
-            <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-              {app.ghcrImage}
-            </div>
+        <div
+          className="inline-flex p-1 bg-[#090f1f] border border-blue-950/80 rounded-lg gap-1"
+          role="group"
+          aria-label="Filtrar saúde das aplicações"
+        >
+          {(
+            [
+              { id: 'all', label: 'Todas' },
+              { id: 'healthy', label: 'Saudáveis' },
+              { id: 'unhealthy', label: 'Com alerta' },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setHealthFilter(f.id)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                healthFilter === f.id
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              {app.environments.map((env) => (
-                <div
-                  key={env.environment}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '0.5rem',
-                    padding: '0.55rem 0.7rem',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-canvas)',
-                    border: '1px solid var(--border-subtle)',
-                    fontSize: '0.79rem',
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                      <span className="badge badge-info mono">{env.environment}</span>
-                      <span className="mono" style={{ color: 'var(--text-secondary)' }}>
-                        {serverNameById(env.serverId)}
-                      </span>
-                    </div>
-                    <div
-                      className="mono"
-                      style={{ fontSize: '0.73rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-                    >
-                      <GitBranch size={12} /> {env.branch} • {env.currentVersion}
-                    </div>
+      {/* Application List */}
+      {loading ? (
+        <div className="space-y-4">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="h-36 rounded-xl surface-card animate-pulse" />
+          ))}
+        </div>
+      ) : filteredApps.length === 0 ? (
+        <div className="p-12 text-center rounded-xl surface-card">
+          <Box size={24} className="mx-auto text-slate-500 mb-3" aria-hidden="true" />
+          <p className="text-sm font-medium text-white">Nenhuma aplicação encontrada</p>
+          <p className="mt-1 text-xs text-slate-400">
+            Ajuste o filtro de busca ou cadastre uma nova aplicação vinculada ao GitHub.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {filteredApps.map((app) => (
+            <article
+              key={app.id}
+              className="rounded-xl surface-card overflow-hidden transition-colors hover:border-blue-500/35"
+            >
+              <div className="px-5 py-4 border-b border-blue-950/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h2 className="font-mono text-base font-bold text-white">{app.name}</h2>
+                    <span className="text-slate-600" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-xs text-blue-300/90">{app.stack}</span>
                   </div>
-                  <StatusBadge status={env.healthStatus} />
+                  <div className="mt-1 flex items-center gap-2 text-xs text-slate-400 font-mono flex-wrap">
+                    <span className="inline-flex items-center gap-1">
+                      <GitBranch size={12} className="text-blue-400" aria-hidden="true" />
+                      {app.repoFullName}
+                    </span>
+                    <span className="text-slate-600" aria-hidden="true">
+                      ·
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyImage(app.id, app.ghcrImage)}
+                      className="inline-flex items-center gap-1 text-slate-400 hover:text-blue-300 transition-colors"
+                      aria-label={`Copiar URI da imagem GHCR de ${app.name}`}
+                    >
+                      <span className="truncate">{app.ghcrImage}</span>
+                      {copiedId === app.id ? (
+                        <Check size={12} className="text-emerald-400 shrink-0" />
+                      ) : (
+                        <Copy size={11} className="shrink-0" />
+                      )}
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
 
-      {showModal && (
-        <div className="modal-backdrop">
-          <div className="modal">
-            <div className="modal-header">
-              <h2 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Cadastrar Aplicação via GitHub</h2>
+                <Link
+                  to={`/apps/${app.id}`}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-200 bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/35 rounded-lg transition-all whitespace-nowrap shrink-0 self-start sm:self-auto"
+                >
+                  <span>Abrir painel da app</span>
+                  <ArrowRight size={14} aria-hidden="true" />
+                </Link>
+              </div>
+
+              {/* Environments Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-blue-950/70 text-[11px] font-medium text-slate-400 bg-[#070d1b]">
+                      <th className="py-2.5 px-5">Ambiente</th>
+                      <th className="py-2.5 px-4">Saúde</th>
+                      <th className="py-2.5 px-4">VPS Destino</th>
+                      <th className="py-2.5 px-4">Domínio & Porta</th>
+                      <th className="py-2.5 px-4">Versão Atual</th>
+                      <th className="py-2.5 px-5 text-right">Último Deploy</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-blue-950/50 text-xs">
+                    {app.environments.map((env) => (
+                      <tr key={env.environment} className="hover:bg-blue-950/25 transition-colors">
+                        <td className="py-3 px-5 font-mono font-semibold text-white uppercase">
+                          {env.environment}
+                        </td>
+                        <td className="py-3 px-4">
+                          <StatusIndicator status={env.healthStatus} compact />
+                        </td>
+                        <td className="py-3 px-4 font-mono text-blue-300/90">
+                          {serverNameById(env.serverId)}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-300">
+                          {env.domain}:{env.port}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-200">{env.currentVersion}</td>
+                        <td className="py-3 px-5 font-mono tabular-nums text-slate-400 text-right">
+                          {env.lastDeployAt}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* Modal: Nova Aplicação */}
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="new-app-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-lg rounded-xl surface-modal max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-blue-950/80">
+              <h2 id="new-app-title" className="font-display text-base font-semibold text-white">
+                Cadastrar Nova Aplicação
+              </h2>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setShowModal(false)}
+                onClick={() => setModalOpen(false)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800/80"
+                aria-label="Fechar cadastro de aplicação"
               >
-                <X size={15} />
+                <X size={18} />
               </button>
             </div>
 
-            <form className="form-grid" onSubmit={(e) => void handleCreate(e)}>
-              <div className="field">
-                <label>Repositório GitHub (via API)</label>
+            <form onSubmit={handleCreateApp} className="p-6 space-y-4" noValidate>
+              {formError && (
+                <div
+                  role="alert"
+                  className="px-3.5 py-2.5 rounded-lg border border-red-500/40 bg-red-950/40 text-xs text-red-200"
+                >
+                  {formError}
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="app-repo" className="block text-xs font-medium text-slate-300 mb-1">
+                  Repositório GitHub (organização conectada)
+                </label>
                 <select
-                  className="select mono"
-                  value={selectedRepo}
-                  onChange={(e) => {
-                    const next = repos.find((r) => r.fullName === e.target.value);
-                    setSelectedRepo(e.target.value);
-                    if (next) setBranch(next.defaultBranch);
-                  }}
+                  id="app-repo"
+                  value={repoFullName}
+                  onChange={(e) => handleRepoChange(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
                 >
                   {repos.map((r) => (
                     <option key={r.fullName} value={r.fullName}>
@@ -197,100 +390,156 @@ export function AppsPage() {
                     </option>
                   ))}
                 </select>
+                {selectedRepo && (
+                  <p className="mt-1 text-xs text-blue-300/80 font-mono">
+                    Imagem GHCR: {selectedRepo.suggestedImage}
+                  </p>
+                )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div className="field">
-                  <label>Branch</label>
-                  <select
-                    className="select mono"
-                    value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
-                  >
-                    {(currentRepo?.branches ?? ['main']).map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field">
-                  <label>Stack</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="app-name" className="block text-xs font-medium text-slate-300 mb-1">
+                    Nome da aplicação (slug)
+                  </label>
                   <input
-                    className="input"
+                    id="app-name"
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="integrador-nfse"
+                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="app-stack" className="block text-xs font-medium text-slate-300 mb-1">
+                    Stack / Runtime
+                  </label>
+                  <input
+                    id="app-stack"
+                    type="text"
                     value={stack}
                     onChange={(e) => setStack(e.target.value)}
+                    placeholder="Node.js / NestJS"
+                    className="w-full px-3 py-2 text-sm input-dark rounded-lg"
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <div className="field">
-                  <label>Ambiente Inicial</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label htmlFor="app-env" className="block text-xs font-medium text-slate-300 mb-1">
+                    Ambiente inicial
+                  </label>
                   <select
-                    className="select mono"
+                    id="app-env"
                     value={environment}
                     onChange={(e) => setEnvironment(e.target.value as EnvironmentName)}
+                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
                   >
                     <option value="dev">dev</option>
                     <option value="staging">staging</option>
                     <option value="prod">prod</option>
                   </select>
                 </div>
-
-                <div className="field">
-                  <label>VPS de Destino</label>
+                <div>
+                  <label htmlFor="app-branch" className="block text-xs font-medium text-slate-300 mb-1">
+                    Branch
+                  </label>
                   <select
-                    className="select mono"
+                    id="app-branch"
+                    value={branch}
+                    onChange={(e) => setBranch(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
+                  >
+                    {(selectedRepo?.branches ?? ['main']).map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="app-vps" className="block text-xs font-medium text-slate-300 mb-1">
+                    VPS de destino
+                  </label>
+                  <select
+                    id="app-vps"
                     value={serverId}
                     onChange={(e) => setServerId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
                   >
                     {servers.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.name} ({s.host})
+                        {s.name} ({s.status})
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.75rem' }}>
-                <div className="field">
-                  <label>Domínio (Nginx)</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <label htmlFor="app-domain" className="block text-xs font-medium text-slate-300 mb-1">
+                    Domínio (Nginx proxy)
+                  </label>
                   <input
-                    className="input mono"
-                    placeholder="app.terabits.com.br"
+                    id="app-domain"
+                    type="text"
                     value={domain}
                     onChange={(e) => setDomain(e.target.value)}
+                    placeholder="nfse.terabits.com.br"
+                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
                   />
                 </div>
-                <div className="field">
-                  <label>Porta Container</label>
+                <div>
+                  <label htmlFor="app-port" className="block text-xs font-medium text-slate-300 mb-1">
+                    Porta
+                  </label>
                   <input
-                    className="input mono"
+                    id="app-port"
+                    type="number"
                     value={port}
                     onChange={(e) => setPort(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums input-dark rounded-lg"
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.4rem' }}>
+              <div>
+                <label htmlFor="app-health" className="block text-xs font-medium text-slate-300 mb-1">
+                  Rota de Health Check (HTTP 200 OK)
+                </label>
+                <input
+                  id="app-health"
+                  type="text"
+                  value={healthPath}
+                  onChange={(e) => setHealthPath(e.target.value)}
+                  placeholder="/health"
+                  className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-blue-950/75">
                 <button
                   type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowModal(false)}
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 rounded-lg"
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Cadastrar Aplicação
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg shadow-[0_6px_20px_-6px_rgba(37,99,235,0.65)]"
+                >
+                  {saving ? 'Cadastrando...' : 'Criar aplicação'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
