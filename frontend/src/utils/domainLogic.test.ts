@@ -18,7 +18,7 @@ import {
   filterDeployments,
   formatAuditCsv,
   getResourceTone,
-  maskSecretToken,
+  getServerIndicator,
   validateAppInput,
   validateEnvVarInput,
   validateServerInput,
@@ -92,6 +92,8 @@ test('Resource calculations and server summary math are accurate and clamped', (
       securityUpdates: 1,
       rebootRequired: false,
       lastCheckedAt: 'agora',
+      hostKeyFingerprint: null,
+      lastError: null,
     },
     {
       id: 'srv-2',
@@ -115,6 +117,8 @@ test('Resource calculations and server summary math are accurate and clamped', (
       securityUpdates: 4,
       rebootRequired: true,
       lastCheckedAt: 'há 10 min',
+      hostKeyFingerprint: null,
+      lastError: null,
     },
   ];
 
@@ -126,6 +130,43 @@ test('Resource calculations and server summary math are accurate and clamped', (
     rebootNeeded: 1,
     securityUpdates: 5,
   });
+});
+
+test('Uma VPS nunca testada não conta como offline nem quebra as somas', () => {
+  const untested: VpsServer = {
+    id: 'srv-3',
+    name: 'vps-nova',
+    host: '10.0.0.3',
+    sshPort: 22,
+    sshUser: 'deploy',
+    provider: 'outro',
+    status: 'offline',
+    hostKeyFingerprint: null,
+    lastError: null,
+    lastCheckedAt: null,
+    os: null,
+    dockerVersion: null,
+    composeVersion: null,
+    cpuUsagePercent: null,
+    ramUsedGb: null,
+    ramTotalGb: null,
+    diskUsedGb: null,
+    diskTotalGb: null,
+    uptime: null,
+    lastBootAt: null,
+    pendingUpdates: null,
+    securityUpdates: null,
+    rebootRequired: null,
+  };
+  assert.equal(getServerIndicator(untested), 'untested');
+  assert.deepEqual(computeServerSummary([untested]), {
+    total: 1,
+    online: 0,
+    offline: 0,
+    rebootNeeded: 0,
+    securityUpdates: 0,
+  });
+  assert.equal(computeResourcePercent(null, null), 0);
 });
 
 test('Deployment and audit filters match criteria precisely', () => {
@@ -197,9 +238,8 @@ test('Deployment and audit filters match criteria precisely', () => {
 const FAKE_KEY_HEADER = ['-----BEGIN', 'OPENSSH', 'PRIVATE', 'KEY-----'].join(' ');
 
 test('Form validators reject invalid inputs and accept valid ones', () => {
-  assert.ok(validateEnvVarInput('bad-key', '123', []));
-  assert.ok(validateEnvVarInput('NODE_ENV', 'prod', ['NODE_ENV']));
-  assert.equal(validateEnvVarInput('PIX_SECRET', 'tok_123', ['NODE_ENV']), null);
+  assert.ok(validateEnvVarInput('bad-key', '123'));
+  assert.equal(validateEnvVarInput('PIX_SECRET', 'tok_123'), null);
 
   assert.ok(
     validateServerInput({
@@ -245,10 +285,5 @@ test('Form validators reject invalid inputs and accept valid ones', () => {
       healthPath: '/health',
     }),
     null,
-  );
-
-  assert.equal(
-    maskSecretToken('github_pat_11A8X0000000000000009Z2k'),
-    'github_pat_1••••••••••••••••9Z2k',
   );
 });

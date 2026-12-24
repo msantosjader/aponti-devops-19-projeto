@@ -1,7 +1,9 @@
 import { ArrowRight, Box, Check, Copy, GitBranch, Plus, Search, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { FeedbackBanner } from '../components/FeedbackBanner';
 import { StatusIndicator } from '../components/StatusIndicator';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type {
   Application,
@@ -11,7 +13,8 @@ import type {
   VpsServer,
 } from '../types/domain';
 import { validateAppInput } from '../utils/filters';
-import { canCreateApp } from '../utils/rbac';
+import { formatDateTime } from '../utils/format';
+import { canCreateApp, canTriggerDeploy } from '../utils/rbac';
 
 interface AppsPageProps {
   user: AuthUser;
@@ -27,6 +30,7 @@ export function AppsPage({ user }: AppsPageProps) {
   const [healthFilter, setHealthFilter] = useState<AppHealthFilter>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
   // Create app form state
@@ -44,22 +48,16 @@ export function AppsPage({ user }: AppsPageProps) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      platformService.listApps(),
-      platformService.listServers(),
-      platformService.listGitHubRepos(),
-    ])
-      .then(([appList, srvList, repoList]) => {
+    Promise.all([platformService.listApps(), platformService.listServers()])
+      .then(([appList, srvList]) => {
         if (!active) return;
         setApps(appList);
         setServers(srvList);
-        setRepos(repoList);
-        if (repoList[0]) {
-          setRepoFullName(repoList[0].fullName);
-          setBranch(repoList[0].defaultBranch);
-        }
         const firstOnline = srvList.find((s) => s.status === 'online') ?? srvList[0];
         if (firstOnline) setServerId(firstOnline.id);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(errorMessage(err, 'Erro ao listar aplicações.'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -69,22 +67,28 @@ export function AppsPage({ user }: AppsPageProps) {
     };
   }, []);
 
-  const selectedRepo = repos.find((r) => r.fullName === repoFullName);
-
-  const handleRepoChange = (newRepoFullName: string) => {
-    setRepoFullName(newRepoFullName);
-    const repo = repos.find((r) => r.fullName === newRepoFullName);
-    if (repo) {
-      setBranch(repo.defaultBranch);
-      const slug = repo.fullName.split('/')[1] ?? '';
-      if (!name.trim() && slug) {
-        setName(slug);
-      }
-      if (!domain.trim() && slug) {
-        setDomain(`${slug}.terabits.com.br`);
-      }
+  // A lista vem do GitHub: só é buscada quando a pessoa vai cadastrar uma aplicação.
+  const openCreateModal = async () => {
+    setFormError(null);
+    setModalOpen(true);
+    if (repos.length > 0) return;
+    try {
+      const repoList = await platformService.listGitHubRepos();
+      setRepos(repoList);
+      if (repoList[0]) fillFromRepo(repoList[0]);
+      else setFormError('A organização conectada não tem repositórios ativos.');
+    } catch (err: unknown) {
+      setFormError(errorMessage(err, 'Erro ao listar os repositórios do GitHub.'));
     }
   };
+
+  const fillFromRepo = (repo: GitHubRepoOption) => {
+    setRepoFullName(repo.fullName);
+    setBranch(repo.defaultBranch);
+    if (!name.trim()) setName((repo.fullName.split('/')[1] ?? '').toLowerCase());
+  };
+
+  const selectedRepo = repos.find((r) => r.fullName === repoFullName);
 
   const handleCreateApp = async (e: FormEvent) => {
     e.preventDefault();
@@ -123,7 +127,7 @@ export function AppsPage({ user }: AppsPageProps) {
       setName('');
       setDomain('');
     } catch (e2: unknown) {
-      setFormError(e2 instanceof Error ? e2.message : 'Erro ao criar aplicação.');
+      setFormError(errorMessage(e2, 'Erro ao criar aplicação.'));
     } finally {
       setSaving(false);
     }
@@ -151,7 +155,9 @@ export function AppsPage({ user }: AppsPageProps) {
       return app.environments.some((e) => e.healthStatus === 'unhealthy');
     }
     if (healthFilter === 'healthy') {
-      return app.environments.every((e) => e.healthStatus === 'healthy');
+      return (
+        app.environments.length > 0 && app.environments.every((e) => e.healthStatus === 'healthy')
+      );
     }
     return true;
   });
@@ -174,10 +180,7 @@ export function AppsPage({ user }: AppsPageProps) {
         {canCreateApp(user.role) && (
           <button
             type="button"
-            onClick={() => {
-              setFormError(null);
-              setModalOpen(true);
-            }}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-[0_8px_24px_-6px_rgba(37,99,235,0.7)] transition-all whitespace-nowrap shrink-0 self-start sm:self-auto"
           >
             <Plus size={15} aria-hidden="true" />
@@ -185,6 +188,8 @@ export function AppsPage({ user }: AppsPageProps) {
           </button>
         )}
       </div>
+
+      <FeedbackBanner feedback={error ? { type: 'error', text: error } : null} />
 
       {/* Search & Health Filter Bar */}
       <div className="flex flex-wrap items-center gap-3">
@@ -324,9 +329,11 @@ export function AppsPage({ user }: AppsPageProps) {
                         <td className="py-3 px-4 font-mono text-slate-300">
                           {env.domain}:{env.port}
                         </td>
-                        <td className="py-3 px-4 font-mono text-slate-200">{env.currentVersion}</td>
+                        <td className="py-3 px-4 font-mono text-slate-200">
+                          {env.currentVersion ?? 'sem deploy'}
+                        </td>
                         <td className="py-3 px-5 font-mono tabular-nums text-slate-400 text-right">
-                          {env.lastDeployAt}
+                          {formatDateTime(env.lastDeployAt, 'nunca')}
                         </td>
                       </tr>
                     ))}
@@ -381,9 +388,13 @@ export function AppsPage({ user }: AppsPageProps) {
                 <select
                   id="app-repo"
                   value={repoFullName}
-                  onChange={(e) => handleRepoChange(e.target.value)}
+                  onChange={(e) => {
+                    const repo = repos.find((r) => r.fullName === e.target.value);
+                    if (repo) fillFromRepo(repo);
+                  }}
                   className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
                 >
+                  {repos.length === 0 && <option value="">Carregando repositórios...</option>}
                   {repos.map((r) => (
                     <option key={r.fullName} value={r.fullName}>
                       {r.fullName}
@@ -399,7 +410,10 @@ export function AppsPage({ user }: AppsPageProps) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="app-name" className="block text-xs font-medium text-slate-300 mb-1">
+                  <label
+                    htmlFor="app-name"
+                    className="block text-xs font-medium text-slate-300 mb-1"
+                  >
                     Nome da aplicação (slug)
                   </label>
                   <input
@@ -412,7 +426,10 @@ export function AppsPage({ user }: AppsPageProps) {
                   />
                 </div>
                 <div>
-                  <label htmlFor="app-stack" className="block text-xs font-medium text-slate-300 mb-1">
+                  <label
+                    htmlFor="app-stack"
+                    className="block text-xs font-medium text-slate-300 mb-1"
+                  >
                     Stack / Runtime
                   </label>
                   <input
@@ -428,7 +445,10 @@ export function AppsPage({ user }: AppsPageProps) {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label htmlFor="app-env" className="block text-xs font-medium text-slate-300 mb-1">
+                  <label
+                    htmlFor="app-env"
+                    className="block text-xs font-medium text-slate-300 mb-1"
+                  >
                     Ambiente inicial
                   </label>
                   <select
@@ -439,11 +459,14 @@ export function AppsPage({ user }: AppsPageProps) {
                   >
                     <option value="dev">dev</option>
                     <option value="staging">staging</option>
-                    <option value="prod">prod</option>
+                    {canTriggerDeploy(user.role, 'prod') && <option value="prod">prod</option>}
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="app-branch" className="block text-xs font-medium text-slate-300 mb-1">
+                  <label
+                    htmlFor="app-branch"
+                    className="block text-xs font-medium text-slate-300 mb-1"
+                  >
                     Branch
                   </label>
                   <select
@@ -452,7 +475,7 @@ export function AppsPage({ user }: AppsPageProps) {
                     onChange={(e) => setBranch(e.target.value)}
                     className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
                   >
-                    {(selectedRepo?.branches ?? ['main']).map((b) => (
+                    {(selectedRepo?.branches ?? []).map((b) => (
                       <option key={b} value={b}>
                         {b}
                       </option>
@@ -460,7 +483,10 @@ export function AppsPage({ user }: AppsPageProps) {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="app-vps" className="block text-xs font-medium text-slate-300 mb-1">
+                  <label
+                    htmlFor="app-vps"
+                    className="block text-xs font-medium text-slate-300 mb-1"
+                  >
                     VPS de destino
                   </label>
                   <select
@@ -480,8 +506,11 @@ export function AppsPage({ user }: AppsPageProps) {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
-                  <label htmlFor="app-domain" className="block text-xs font-medium text-slate-300 mb-1">
-                    Domínio (Nginx proxy)
+                  <label
+                    htmlFor="app-domain"
+                    className="block text-xs font-medium text-slate-300 mb-1"
+                  >
+                    Domínio
                   </label>
                   <input
                     id="app-domain"
@@ -493,8 +522,11 @@ export function AppsPage({ user }: AppsPageProps) {
                   />
                 </div>
                 <div>
-                  <label htmlFor="app-port" className="block text-xs font-medium text-slate-300 mb-1">
-                    Porta
+                  <label
+                    htmlFor="app-port"
+                    className="block text-xs font-medium text-slate-300 mb-1"
+                  >
+                    Porta do container
                   </label>
                   <input
                     id="app-port"
@@ -507,7 +539,10 @@ export function AppsPage({ user }: AppsPageProps) {
               </div>
 
               <div>
-                <label htmlFor="app-health" className="block text-xs font-medium text-slate-300 mb-1">
+                <label
+                  htmlFor="app-health"
+                  className="block text-xs font-medium text-slate-300 mb-1"
+                >
                   Rota de Health Check (HTTP 200 OK)
                 </label>
                 <input

@@ -12,9 +12,11 @@ import { Link } from 'react-router-dom';
 import { ServerMetricsBar } from '../components/ServerMetricsBar';
 import { StatusIndicator } from '../components/StatusIndicator';
 import { TerminalLogViewer } from '../components/TerminalLogViewer';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type { Application, AuthUser, Deployment, VpsServer } from '../types/domain';
-import { computeServerSummary } from '../utils/filters';
+import { computeServerSummary, getServerIndicator } from '../utils/filters';
+import { formatDateTime } from '../utils/format';
 import { canTestServer } from '../utils/rbac';
 
 interface OverviewPageProps {
@@ -44,7 +46,7 @@ export function OverviewPage({ user }: OverviewPageProps) {
         setDeployments(depList);
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'Erro ao carregar visão geral.');
+        if (active) setError(errorMessage(err, 'Erro ao carregar visão geral.'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -57,12 +59,11 @@ export function OverviewPage({ user }: OverviewPageProps) {
   const handleQuickSshTest = async (srv: VpsServer) => {
     if (!canTestServer(user.role)) return;
     setTestingServerId(srv.id);
-    setServers((prev) =>
-      prev.map((s) => (s.id === srv.id ? { ...s, status: 'checking' } : s)),
-    );
     try {
       const updated = await platformService.testServerConnection(srv.id);
       setServers((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    } catch (err: unknown) {
+      setError(errorMessage(err, `Falha ao testar SSH em ${srv.name}.`));
     } finally {
       setTestingServerId(null);
     }
@@ -149,7 +150,11 @@ export function OverviewPage({ user }: OverviewPageProps) {
           <div className="mt-2 text-xs text-slate-400">
             {serverSummary.offline > 0
               ? `${serverSummary.offline} inacessível no último teste`
-              : 'Toda a frota respondendo via SSH'}
+              : serverSummary.online === serverSummary.total && serverSummary.total > 0
+                ? 'Toda a frota respondendo via SSH'
+                : serverSummary.total === 0
+                  ? 'Nenhuma VPS cadastrada'
+                  : 'Há VPS ainda não testadas'}
           </div>
         </Link>
 
@@ -170,7 +175,7 @@ export function OverviewPage({ user }: OverviewPageProps) {
               {allEnvs.length} ambientes
             </span>
           </div>
-          <div className="mt-2 text-xs text-slate-400">Imagens sincronizadas via GHCR</div>
+          <div className="mt-2 text-xs text-slate-400">Imagens publicadas no GHCR</div>
         </Link>
 
         <Link to="/apps" className="block p-5 rounded-xl surface-card-interactive group">
@@ -193,7 +198,7 @@ export function OverviewPage({ user }: OverviewPageProps) {
           <div className="mt-2 text-xs text-slate-400">
             {unhealthyEnvs.length > 0
               ? `${unhealthyEnvs.length} requer atenção imediata`
-              : 'Todos respondendo HTTP 200 OK'}
+              : 'Nenhum ambiente com falha'}
           </div>
         </Link>
 
@@ -232,13 +237,21 @@ export function OverviewPage({ user }: OverviewPageProps) {
               className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <div className="flex items-start gap-3">
-                <AlertTriangle size={17} className="text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <AlertTriangle
+                  size={17}
+                  className="text-red-400 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
                 <div className="text-sm text-slate-200">
                   <span className="font-semibold text-white">{app.name}</span>{' '}
                   <span className="font-mono text-xs text-slate-400">({env.environment})</span>{' '}
                   <span>
-                    falhou no health check <code className="font-mono text-red-300">{env.healthPath}</code> na
-                    versão <code className="font-mono text-slate-300">{env.currentVersion}</code>.
+                    falhou no health check{' '}
+                    <code className="font-mono text-red-300">{env.healthPath}</code> na versão{' '}
+                    <code className="font-mono text-slate-300">
+                      {env.currentVersion ?? 'nenhuma'}
+                    </code>
+                    .
                   </span>
                 </div>
               </div>
@@ -263,7 +276,7 @@ export function OverviewPage({ user }: OverviewPageProps) {
                   <span className="font-semibold text-white">{srv.name}</span>{' '}
                   <span className="font-mono text-xs text-slate-400">({srv.host})</span> possui{' '}
                   <span className="font-mono tabular-nums font-medium text-amber-300">
-                    {srv.securityUpdates}
+                    {srv.securityUpdates ?? 0}
                   </span>{' '}
                   atualizações de segurança e sinalização de reinicialização pendente.
                 </div>
@@ -307,9 +320,7 @@ export function OverviewPage({ user }: OverviewPageProps) {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2.5 flex-wrap">
-                      <span className="font-mono text-sm font-semibold text-white">
-                        {srv.name}
-                      </span>
+                      <span className="font-mono text-sm font-semibold text-white">{srv.name}</span>
                       <span className="text-slate-600" aria-hidden="true">
                         ·
                       </span>
@@ -318,12 +329,18 @@ export function OverviewPage({ user }: OverviewPageProps) {
                       </span>
                     </div>
                     <div className="mt-1 text-xs text-slate-400">
-                      {srv.os} · Docker {srv.dockerVersion} · Uptime{' '}
-                      <span className="font-mono tabular-nums text-slate-300">{srv.uptime}</span>
+                      {srv.os ?? 'Sistema não identificado'} · Docker {srv.dockerVersion ?? '—'} ·
+                      Uptime{' '}
+                      <span className="font-mono tabular-nums text-slate-300">
+                        {srv.uptime ?? '—'}
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <StatusIndicator status={srv.status} compact />
+                    <StatusIndicator
+                      status={testingServerId === srv.id ? 'checking' : getServerIndicator(srv)}
+                      compact
+                    />
                     {canTestServer(user.role) && (
                       <button
                         type="button"
@@ -353,9 +370,7 @@ export function OverviewPage({ user }: OverviewPageProps) {
         <section className="xl:col-span-5 rounded-xl surface-card overflow-hidden">
           <div className="px-5 py-4 border-b border-blue-950/75 flex items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-base font-semibold text-white">
-                Deploys Recentes
-              </h2>
+              <h2 className="font-display text-base font-semibold text-white">Deploys Recentes</h2>
               <p className="text-xs text-slate-400 mt-0.5">
                 Clique para expandir os logs ou abrir a aplicação
               </p>
@@ -386,9 +401,17 @@ export function OverviewPage({ user }: OverviewPageProps) {
                         </span>
                         <span className="font-mono text-xs text-blue-400">/ {dep.environment}</span>
                         {isExpanded ? (
-                          <ChevronUp size={14} className="text-slate-400 shrink-0" aria-hidden="true" />
+                          <ChevronUp
+                            size={14}
+                            className="text-slate-400 shrink-0"
+                            aria-hidden="true"
+                          />
                         ) : (
-                          <ChevronDown size={14} className="text-slate-500 shrink-0" aria-hidden="true" />
+                          <ChevronDown
+                            size={14}
+                            className="text-slate-500 shrink-0"
+                            aria-hidden="true"
+                          />
                         )}
                       </div>
                       <div className="mt-0.5 text-xs text-slate-300 truncate">
@@ -399,7 +422,7 @@ export function OverviewPage({ user }: OverviewPageProps) {
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-400 font-mono tabular-nums flex-wrap">
                     <span>
-                      {dep.versionTag} · {dep.commitSha} · {dep.startedAt}
+                      {dep.versionTag} · {dep.commitSha} · {formatDateTime(dep.startedAt)}
                     </span>
                     <Link
                       to={`/apps/${dep.appId}`}

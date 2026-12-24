@@ -9,7 +9,6 @@ import {
   RotateCcw,
   Search,
   Server,
-  SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
@@ -17,18 +16,13 @@ import { useCallback, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import apontiMark from '../assets/aponti-mark.svg';
 import { useKeyboardShortcut } from '../hooks/useKeyboardShortcut';
-import { getApiSettings } from '../services/apiClient';
-import { platformService } from '../services/platformService';
-import type { AuthUser, UserRole } from '../types/domain';
+import type { AuthUser } from '../types/domain';
 import { canConfigureIntegrations, canManageUsers, getRoleLabel } from '../utils/rbac';
-import { ApiConfigModal } from './ApiConfigModal';
 import { CommandPalette } from './CommandPalette';
 
 interface AppLayoutProps {
   user: AuthUser;
   onLogout: () => void;
-  onSwitchUser: (user: AuthUser) => void;
-  onRefreshKey: () => void;
 }
 
 const ROUTE_TITLES: Record<string, string> = {
@@ -41,23 +35,10 @@ const ROUTE_TITLES: Record<string, string> = {
   '/audit': 'Auditoria',
 };
 
-const QUICK_SWITCH_EMAILS: Record<UserRole, string> = {
-  admin: 'jader@terabits.com.br',
-  developer: 'walisson@terabits.com.br',
-  viewer: 'suporte@terabits.com.br',
-};
-
-export function AppLayout({
-  user,
-  onLogout,
-  onSwitchUser,
-  onRefreshKey,
-}: AppLayoutProps) {
+export function AppLayout({ user, onLogout }: AppLayoutProps) {
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [apiModalOpen, setApiModalOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const apiSettings = getApiSettings();
 
   const togglePalette = useCallback(() => {
     setPaletteOpen((prev) => !prev);
@@ -67,7 +48,7 @@ export function AppLayout({
 
   const currentSection = location.pathname.startsWith('/apps/')
     ? 'Detalhes da Aplicação'
-    : ROUTE_TITLES[location.pathname] ?? 'Visão Geral';
+    : (ROUTE_TITLES[location.pathname] ?? 'Visão Geral');
 
   const navItems = [
     { to: '/', label: 'Visão Geral', icon: Activity, end: true },
@@ -98,16 +79,6 @@ export function AppLayout({
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase())
     .join('');
-
-  const handleQuickRoleSwitch = async (nextRole: UserRole) => {
-    if (nextRole === user.role) return;
-    try {
-      const switched = await platformService.loginQuickProfile(QUICK_SWITCH_EMAILS[nextRole]);
-      onSwitchUser(switched);
-    } catch {
-      // ignore if user removed
-    }
-  };
 
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full bg-[#070c18] border-r border-blue-950/75 shadow-[8px_0_30px_-14px_rgba(0,0,0,0.85)]">
@@ -202,26 +173,6 @@ export function AppLayout({
         </div>
         <div className="font-mono text-[11px] text-slate-500 truncate">{user.email}</div>
 
-        {apiSettings.mode === 'local' && (
-          <div className="grid grid-cols-3 gap-1 p-1 bg-[#090f1f] border border-blue-950/70 rounded-lg">
-            {(['admin', 'developer', 'viewer'] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => handleQuickRoleSwitch(r)}
-                aria-label={`Alternar para perfil ${r}`}
-                className={`py-1 text-[11px] font-medium rounded transition-colors capitalize ${
-                  user.role === r
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {r === 'developer' ? 'Dev' : r}
-              </button>
-            ))}
-          </div>
-        )}
-
         <button
           type="button"
           onClick={onLogout}
@@ -265,7 +216,10 @@ export function AppLayout({
             >
               <Menu size={18} />
             </button>
-            <nav aria-label="Navegação estrutural" className="flex items-center gap-1.5 text-sm min-w-0">
+            <nav
+              aria-label="Navegação estrutural"
+              className="flex items-center gap-1.5 text-sm min-w-0"
+            >
               <span className="text-slate-400 whitespace-nowrap hidden sm:inline">
                 Aponti Deploy
               </span>
@@ -289,15 +243,6 @@ export function AppLayout({
               <span className="hidden sm:inline">Busca rápida</span>
               <span className="font-mono text-[11px] text-slate-500 hidden md:inline">Ctrl+K</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setApiModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#0c1426] hover:bg-[#111d36] border border-blue-950/80 hover:border-blue-500/40 rounded-lg transition-all whitespace-nowrap shrink-0"
-            >
-              <SlidersHorizontal size={14} className="text-blue-400" aria-hidden="true" />
-              <span>{apiSettings.mode === 'api' ? 'API FastAPI' : 'Modo Local'}</span>
-            </button>
           </div>
         </header>
 
@@ -307,19 +252,8 @@ export function AppLayout({
       </div>
 
       {paletteOpen && (
-        <CommandPalette
-          open={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          user={user}
-          onOpenApiConfig={() => setApiModalOpen(true)}
-        />
+        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} user={user} />
       )}
-
-      <ApiConfigModal
-        open={apiModalOpen}
-        onClose={() => setApiModalOpen(false)}
-        onSettingsChanged={onRefreshKey}
-      />
     </div>
   );
 }
