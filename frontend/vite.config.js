@@ -49,11 +49,7 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, 'src'),
       },
     },
-    server: {
-      port: 3000,
-      host: '0.0.0.0',
-      hmr: process.env.DISABLE_HMR !== 'true',
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
-    },
+    // Mesma porta de FRONTEND_URL no backend, a única origem liberada no CORS.
+    server: { port: 5173, strictPort: true },
   };
 });

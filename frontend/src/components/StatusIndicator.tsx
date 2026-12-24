@@ -11,6 +11,7 @@ export type IndicatorKind =
   | 'online'
   | 'offline'
   | 'checking'
+  | 'untested'
   | 'running'
   | 'success'
   | 'failed'
@@ -35,6 +36,7 @@ const STATUS_CONFIG: Record<
   online: { label: 'Online', colorClass: 'text-emerald-400', icon: 'ok' },
   offline: { label: 'Offline', colorClass: 'text-red-400', icon: 'err' },
   checking: { label: 'Testando SSH', colorClass: 'text-amber-400', icon: 'spin' },
+  untested: { label: 'Não testada', colorClass: 'text-slate-400', icon: 'muted' },
   running: { label: 'Em execução', colorClass: 'text-blue-400', icon: 'spin' },
   success: { label: 'Sucesso', colorClass: 'text-emerald-400', icon: 'ok' },
   failed: { label: 'Falhou', colorClass: 'text-red-400', icon: 'err' },

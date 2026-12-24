@@ -9,16 +9,27 @@ export type HealthStatus = 'healthy' | 'unhealthy' | 'unknown';
 export type UserRole = 'admin' | 'developer' | 'viewer';
 
 export type AuditAction =
-  | 'deploy'
-  | 'rollback'
-  | 'env_update'
-  | 'server_create'
-  | 'server_test'
+  | 'login'
   | 'user_create'
   | 'user_update'
+  | 'job_title_create'
+  | 'job_title_update'
+  | 'job_title_delete'
   | 'integration_update'
-  | 'provision'
-  | 'login';
+  | 'server_create'
+  | 'server_update'
+  | 'server_delete'
+  | 'server_test'
+  | 'server_host_key_reset'
+  | 'app_create'
+  | 'app_update'
+  | 'app_delete'
+  | 'app_env_create'
+  | 'app_env_update'
+  | 'app_env_delete'
+  | 'env_update'
+  | 'deploy'
+  | 'rollback';
 
 export interface AuthUser {
   email: string;
@@ -26,13 +37,21 @@ export interface AuthUser {
   role: UserRole;
 }
 
+export interface JobTitle {
+  id: string;
+  name: string;
+  description: string;
+}
+
 export interface ManagedUser {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  phone: string | null;
+  jobTitle: Pick<JobTitle, 'id' | 'name'> | null;
   active: boolean;
-  lastLoginAt: string;
+  lastLoginAt: string | null;
 }
 
 export interface GitHubIntegration {
@@ -40,32 +59,35 @@ export interface GitHubIntegration {
   tokenMasked: string;
   status: 'connected' | 'disconnected';
   scopes: string[];
-  updatedAt: string;
-  updatedBy: string;
+  updatedAt: string | null;
+  updatedBy: string | null;
 }
 
+/** A telemetria é `null` até o primeiro teste ou quando a VPS não a informa. */
 export interface VpsServer {
   id: string;
   name: string;
   host: string;
   sshPort: number;
   sshUser: string;
-  os: string;
   provider: 'vps_propria' | 'aws' | 'outro';
   status: ServerStatus;
-  dockerVersion: string;
-  composeVersion: string;
-  cpuUsagePercent: number;
-  ramUsedGb: number;
-  ramTotalGb: number;
-  diskUsedGb: number;
-  diskTotalGb: number;
-  uptime: string;
-  lastBootAt: string;
-  pendingUpdates: number;
-  securityUpdates: number;
-  rebootRequired: boolean;
-  lastCheckedAt: string;
+  hostKeyFingerprint: string | null;
+  lastError: string | null;
+  lastCheckedAt: string | null;
+  os: string | null;
+  dockerVersion: string | null;
+  composeVersion: string | null;
+  cpuUsagePercent: number | null;
+  ramUsedGb: number | null;
+  ramTotalGb: number | null;
+  diskUsedGb: number | null;
+  diskTotalGb: number | null;
+  uptime: string | null;
+  lastBootAt: string | null;
+  pendingUpdates: number | null;
+  securityUpdates: number | null;
+  rebootRequired: boolean | null;
 }
 
 export interface EnvVarItem {
@@ -86,8 +108,11 @@ export interface AppEnvironment {
   port: number;
   healthPath: string;
   healthStatus: HealthStatus;
-  currentVersion: string;
-  lastDeployAt: string;
+  currentVersion: string | null;
+  lastDeployAt: string | null;
+  /** Domínio no ar com HTTPS; difere de `domain` até o próximo deploy. */
+  publishedDomain: string | null;
+  domainError: string | null;
 }
 
 export interface Application {
@@ -112,7 +137,8 @@ export interface Deployment {
   healthStatus: HealthStatus;
   triggeredBy: string;
   startedAt: string;
-  durationSeconds: number;
+  /** `null` enquanto está em andamento. */
+  durationSeconds: number | null;
   logs: string[];
 }
 
@@ -130,31 +156,4 @@ export interface GitHubRepoOption {
   defaultBranch: string;
   branches: string[];
   suggestedImage: string;
-}
-
-export interface ProvisionRequest {
-  prompt: string;
-  provider: 'vps' | 'aws';
-}
-
-export interface ProvisionPlan {
-  provider: string;
-  resources: string[];
-  os?: string;
-  packages?: string[];
-  ports?: number[];
-  terraformSnippet?: string;
-}
-
-export interface ProvisionResponse {
-  status: string;
-  message: string;
-  plan: ProvisionPlan | null;
-}
-
-export type ConnectionMode = 'local' | 'api';
-
-export interface ApiSettings {
-  mode: ConnectionMode;
-  baseUrl: string;
 }

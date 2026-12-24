@@ -4,11 +4,12 @@ import type {
   DeployStatus,
   Deployment,
   EnvironmentName,
+  ServerStatus,
   VpsServer,
 } from '../types/domain';
 
-export function computeResourcePercent(used: number, total: number): number {
-  if (total <= 0) return 0;
+export function computeResourcePercent(used: number | null, total: number | null): number {
+  if (used === null || total === null || total <= 0) return 0;
   const raw = Math.round((used / total) * 100);
   return Math.max(0, Math.min(100, raw));
 }
@@ -21,12 +22,17 @@ export function getResourceTone(percent: number): ResourceTone {
   return 'nominal';
 }
 
+/** O backend cadastra a VPS como offline; antes do primeiro teste isso ainda não se sabe. */
+export function getServerIndicator(server: VpsServer): ServerStatus | 'untested' {
+  return server.status === 'offline' && server.lastCheckedAt === null ? 'untested' : server.status;
+}
+
 export function computeServerSummary(servers: VpsServer[]) {
   const total = servers.length;
   const online = servers.filter((s) => s.status === 'online').length;
-  const offline = servers.filter((s) => s.status === 'offline').length;
+  const offline = servers.filter((s) => getServerIndicator(s) === 'offline').length;
   const rebootNeeded = servers.filter((s) => s.rebootRequired).length;
-  const securityUpdates = servers.reduce((acc, s) => acc + s.securityUpdates, 0);
+  const securityUpdates = servers.reduce((acc, s) => acc + (s.securityUpdates ?? 0), 0);
   return { total, online, offline, rebootNeeded, securityUpdates };
 }
 
@@ -57,7 +63,8 @@ export function filterDeployments(
       return false;
     }
     if (q) {
-      const haystack = `${dep.appName} ${dep.versionTag} ${dep.commitSha} ${dep.commitMessage} ${dep.serverName} ${dep.triggeredBy}`.toLowerCase();
+      const haystack =
+        `${dep.appName} ${dep.versionTag} ${dep.commitSha} ${dep.commitMessage} ${dep.serverName} ${dep.triggeredBy}`.toLowerCase();
       if (!haystack.includes(q)) return false;
     }
     return true;
@@ -92,20 +99,13 @@ export function validateEmail(email: string): string | null {
   return null;
 }
 
-export function validateEnvVarInput(
-  key: string,
-  value: string,
-  existingKeys: string[],
-): string | null {
+export function validateEnvVarInput(key: string, value: string): string | null {
   const normalizedKey = key.trim().toUpperCase();
   if (!normalizedKey) return 'Informe o nome da variável (ex.: DATABASE_URL).';
   if (!/^[A-Z][A-Z0-9_]*$/.test(normalizedKey)) {
     return 'A chave deve iniciar com letra e conter apenas letras, números e underline (_).';
   }
   if (!value.trim()) return 'Informe o valor da variável.';
-  if (existingKeys.map((k) => k.toUpperCase()).includes(normalizedKey)) {
-    return `A variável ${normalizedKey} já existe neste ambiente.`;
-  }
   return null;
 }
 
@@ -115,6 +115,8 @@ export interface NewServerFormValues {
   sshPort: number;
   sshUser: string;
   sshPrivateKey: string;
+  /** Na edição, a chave em branco mantém a atual. */
+  keepsKey?: boolean;
 }
 
 export function validateServerInput(values: NewServerFormValues): string | null {
@@ -122,7 +124,7 @@ export function validateServerInput(values: NewServerFormValues): string | null 
     return 'Informe um nome identificador com pelo menos 3 caracteres (ex.: vps-prod-02).';
   }
   const host = values.host.trim();
-  if (!host || !/^[a-zA-Z0-9.-]+$/.test(host)) {
+  if (!host || !/^[a-zA-Z0-9.:-]+$/.test(host)) {
     return 'Informe um IPv4 ou hostname válido para a VPS.';
   }
   if (!Number.isInteger(values.sshPort) || values.sshPort < 1 || values.sshPort > 65535) {
@@ -131,16 +133,13 @@ export function validateServerInput(values: NewServerFormValues): string | null 
   if (!values.sshUser.trim()) {
     return 'Informe o usuário SSH (ex.: deploy).';
   }
-  if (!values.sshPrivateKey.trim() || values.sshPrivateKey.trim().length < 16) {
+  if (!values.keepsKey && values.sshPrivateKey.trim().length < 16) {
     return 'Cole a chave privada SSH para autenticação segura (cifrada em repouso).';
   }
   return null;
 }
 
-export interface NewAppFormValues {
-  name: string;
-  stack: string;
-  repoFullName: string;
+export interface EnvironmentFormValues {
   branch: string;
   serverId: string;
   domain: string;
@@ -148,14 +147,9 @@ export interface NewAppFormValues {
   healthPath: string;
 }
 
-export function validateAppInput(values: NewAppFormValues): string | null {
-  if (!values.name.trim() || !/^[a-z0-9-]+$/.test(values.name.trim())) {
-    return 'Use um slug em minúsculas com letras, números e hífen (ex.: integrador-nfse).';
-  }
-  if (!values.stack.trim()) return 'Informe a stack da aplicação.';
-  if (!values.repoFullName.trim()) return 'Selecione um repositório GitHub.';
-  if (!values.branch.trim()) return 'Selecione a branch de deploy.';
-  if (!values.serverId.trim()) return 'Selecione a VPS de destino.';
+export function validateEnvironmentInput(values: EnvironmentFormValues): string | null {
+  if (!values.branch.trim()) return 'Informe a branch de deploy.';
+  if (!values.serverId) return 'Selecione a VPS de destino.';
   if (!values.domain.trim() || !values.domain.includes('.')) {
     return 'Informe um domínio válido (ex.: api.terabits.com.br).';
   }
@@ -168,10 +162,19 @@ export function validateAppInput(values: NewAppFormValues): string | null {
   return null;
 }
 
-export function maskSecretToken(token: string): string {
-  const trimmed = token.trim();
-  if (trimmed.length <= 12) return '••••••••••••';
-  return `${trimmed.slice(0, 12)}••••••••••••••••${trimmed.slice(-4)}`;
+export interface NewAppFormValues extends EnvironmentFormValues {
+  name: string;
+  stack: string;
+  repoFullName: string;
+}
+
+export function validateAppInput(values: NewAppFormValues): string | null {
+  if (!/^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$/.test(values.name.trim())) {
+    return 'Use um slug em minúsculas com letras, números e hífen (ex.: integrador-nfse).';
+  }
+  if (!values.stack.trim()) return 'Informe a stack da aplicação.';
+  if (!values.repoFullName.trim()) return 'Selecione um repositório GitHub.';
+  return validateEnvironmentInput(values);
 }
 
 export function formatAuditCsv(logs: AuditLog[]): string {

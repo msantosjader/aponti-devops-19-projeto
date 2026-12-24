@@ -1,22 +1,16 @@
-import {
-  AlertTriangle,
-  ChevronDown,
-  ChevronUp,
-  Cpu,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
-  Terminal,
-  X,
-} from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { AlertTriangle, Pencil, Plus, RefreshCw, ShieldAlert, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { FeedbackBanner, type Feedback } from '../components/FeedbackBanner';
+import { ServerFormModal } from '../components/ServerFormModal';
 import { ServerMetricsBar } from '../components/ServerMetricsBar';
 import { StatusIndicator } from '../components/StatusIndicator';
-import { TerminalLogViewer } from '../components/TerminalLogViewer';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
-import type { AuthUser, ProvisionResponse, VpsServer } from '../types/domain';
-import { computeServerSummary, validateServerInput } from '../utils/filters';
-import { canCreateServer, canProvisionInfra, canTestServer } from '../utils/rbac';
+import type { AuthUser, VpsServer } from '../types/domain';
+import { computeServerSummary, getServerIndicator } from '../utils/filters';
+import { formatDateTime, formatNumber } from '../utils/format';
+import { canCreateServer, canTestServer } from '../utils/rbac';
 
 interface ServersPageProps {
   user: AuthUser;
@@ -36,29 +30,11 @@ export function ServersPage({ user }: ServersPageProps) {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testingAll, setTestingAll] = useState(false);
   const [statusFilter, setStatusFilter] = useState<ServerFilter>('all');
-  const [expandedSshIds, setExpandedSshIds] = useState<Record<string, boolean>>({});
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
-  // Add VPS modal state
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [formName, setFormName] = useState('');
-  const [formHost, setFormHost] = useState('');
-  const [formPort, setFormPort] = useState('22');
-  const [formUser, setFormUser] = useState('deploy');
-  const [formProvider, setFormProvider] = useState<VpsServer['provider']>('vps_propria');
-  const [formKey, setFormKey] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [savingServer, setSavingServer] = useState(false);
-
-  // Terraform / IaC Provisioning modal (POST /api/v1/provision)
-  const [provisionOpen, setProvisionOpen] = useState(false);
-  const [provisionProvider, setProvisionProvider] = useState<'vps' | 'aws'>('vps');
-  const [provisionPrompt, setProvisionPrompt] = useState(
-    'Provisionar VPS Ubuntu 24.04 LTS com Docker Engine, Docker Compose, Nginx reverse proxy, UFW (22, 80, 443) e usuário deploy.',
-  );
-  const [provisionResult, setProvisionResult] = useState<ProvisionResponse | null>(null);
-  const [provisionError, setProvisionError] = useState<string | null>(null);
-  const [provisioning, setProvisioning] = useState(false);
+  const [editing, setEditing] = useState<VpsServer | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<VpsServer | null>(null);
+  const [resettingKey, setResettingKey] = useState<VpsServer | null>(null);
 
   const loadServers = useCallback(
     () =>
@@ -68,7 +44,7 @@ export function ServersPage({ user }: ServersPageProps) {
         .catch((err: unknown) => {
           setFeedback({
             type: 'error',
-            text: err instanceof Error ? err.message : 'Erro ao listar servidores VPS.',
+            text: errorMessage(err, 'Erro ao listar servidores VPS.'),
           });
         })
         .finally(() => setLoading(false)),
@@ -82,125 +58,57 @@ export function ServersPage({ user }: ServersPageProps) {
   const handleTestSsh = async (server: VpsServer) => {
     setTestingId(server.id);
     setFeedback(null);
-    setServers((prev) =>
-      prev.map((s) => (s.id === server.id ? { ...s, status: 'checking' } : s)),
-    );
     try {
       const updated = await platformService.testServerConnection(server.id);
       setServers((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      setFeedback({
-        type: 'success',
-        text: `SSH validado em ${updated.name} (${updated.host}) — Docker ${updated.dockerVersion} operacional.`,
-      });
+      setFeedback(
+        updated.status === 'online'
+          ? { type: 'success', text: `Conexão SSH com ${updated.name} funcionando.` }
+          : { type: 'error', text: `${updated.name}: ${updated.lastError ?? 'sem conexão.'}` },
+      );
     } catch (err: unknown) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : `Falha ao testar SSH em ${server.name}.`,
+        text: errorMessage(err, `Falha ao testar SSH em ${server.name}.`),
       });
-      await loadServers();
     } finally {
       setTestingId(null);
     }
   };
 
   const handleTestAll = async () => {
-    if (!canTestServer(user.role) || testingAll) return;
     setTestingAll(true);
     setFeedback(null);
-    setServers((prev) => prev.map((s) => ({ ...s, status: 'checking' })));
-    try {
-      const updatedList = await Promise.all(
-        servers.map((s) => platformService.testServerConnection(s.id)),
-      );
-      setServers(updatedList);
-      setFeedback({
-        type: 'success',
-        text: `Verificação SSH em lote concluída: ${updatedList.length} servidores validados.`,
-      });
-    } catch (err: unknown) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Erro na verificação em lote.',
-      });
-      await loadServers();
-    } finally {
-      setTestingAll(false);
-    }
-  };
-
-  const handleAddServer = async (e: FormEvent) => {
-    e.preventDefault();
-    const parsedPort = Number(formPort);
-    const validationErr = validateServerInput({
-      name: formName,
-      host: formHost,
-      sshPort: parsedPort,
-      sshUser: formUser,
-      sshPrivateKey: formKey,
+    const results = await Promise.allSettled(
+      servers.map((s) => platformService.testServerConnection(s.id)),
+    );
+    const online = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'online');
+    await loadServers();
+    setFeedback({
+      type: online.length === results.length ? 'success' : 'error',
+      text: `${online.length} de ${results.length} servidores responderam ao teste SSH.`,
     });
-    if (validationErr) {
-      setFormError(validationErr);
-      return;
-    }
-
-    setFormError(null);
-    setSavingServer(true);
-    try {
-      const created = await platformService.addServer({
-        name: formName,
-        host: formHost,
-        sshPort: parsedPort,
-        sshUser: formUser,
-        provider: formProvider,
-        sshPrivateKey: formKey,
-      });
-      setServers((prev) => [created, ...prev]);
-      setAddModalOpen(false);
-      setFormName('');
-      setFormHost('');
-      setFormPort('22');
-      setFormUser('deploy');
-      setFormKey('');
-      setFeedback({
-        type: 'success',
-        text: `Servidor ${created.name} cadastrado com chave SSH cifrada em repouso.`,
-      });
-    } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : 'Erro ao cadastrar servidor VPS.');
-    } finally {
-      setSavingServer(false);
-    }
+    setTestingAll(false);
   };
 
-  const handleGeneratePlan = async (e: FormEvent) => {
-    e.preventDefault();
-    if (provisionPrompt.trim().length < 10) {
-      setProvisionError('Descreva a infraestrutura com pelo menos 10 caracteres.');
-      return;
-    }
-    setProvisionError(null);
-    setProvisioning(true);
-    try {
-      const res = await platformService.requestProvision({
-        prompt: provisionPrompt.trim(),
-        provider: provisionProvider,
-      });
-      setProvisionResult(res);
-    } catch (err: unknown) {
-      setProvisionError(
-        err instanceof Error ? err.message : 'Erro ao consultar endpoint /api/v1/provision.',
-      );
-    } finally {
-      setProvisioning(false);
-    }
+  const handleSaved = (saved: VpsServer) => {
+    const isNew = editing === 'new';
+    setServers((prev) =>
+      isNew ? [saved, ...prev] : prev.map((s) => (s.id === saved.id ? saved : s)),
+    );
+    setEditing(null);
+    setFeedback({
+      type: 'success',
+      text: `Servidor ${saved.name} salvo. Teste a conexão SSH para confirmar o acesso.`,
+    });
   };
 
   const summary = computeServerSummary(servers);
 
   const visibleServers = servers.filter((srv) => {
     if (statusFilter === 'online') return srv.status === 'online';
-    if (statusFilter === 'offline') return srv.status === 'offline';
-    if (statusFilter === 'alerts') return srv.rebootRequired || srv.securityUpdates > 0;
+    if (statusFilter === 'offline') return getServerIndicator(srv) === 'offline';
+    if (statusFilter === 'alerts') return srv.rebootRequired || (srv.securityUpdates ?? 0) > 0;
     return true;
   });
 
@@ -227,31 +135,18 @@ export function ServersPage({ user }: ServersPageProps) {
               onClick={handleTestAll}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-blue-300 bg-[#0d172b] border border-blue-800/70 hover:bg-blue-950/70 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <RefreshCw size={14} className={testingAll ? 'animate-spin' : ''} aria-hidden="true" />
+              <RefreshCw
+                size={14}
+                className={testingAll ? 'animate-spin' : ''}
+                aria-hidden="true"
+              />
               <span>{testingAll ? 'Validando frota...' : 'Testar todas'}</span>
-            </button>
-          )}
-          {canProvisionInfra(user.role) && (
-            <button
-              type="button"
-              onClick={() => {
-                setProvisionResult(null);
-                setProvisionError(null);
-                setProvisionOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium text-slate-200 bg-[#0d172b] border border-blue-950/80 hover:border-blue-500/40 rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Terminal size={15} className="text-blue-400" aria-hidden="true" />
-              <span>Plano IaC / Terraform</span>
             </button>
           )}
           {canCreateServer(user.role) && (
             <button
               type="button"
-              onClick={() => {
-                setFormError(null);
-                setAddModalOpen(true);
-              }}
+              onClick={() => setEditing('new')}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-[0_8px_24px_-6px_rgba(37,99,235,0.7)] transition-all whitespace-nowrap shrink-0"
             >
               <Plus size={15} aria-hidden="true" />
@@ -290,18 +185,7 @@ export function ServersPage({ user }: ServersPageProps) {
         ))}
       </div>
 
-      {feedback && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`px-4 py-3 rounded-xl border text-sm ${
-            feedback.type === 'error'
-              ? 'border-red-500/40 bg-red-950/40 text-red-200'
-              : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} />
 
       {/* Server List */}
       {loading ? (
@@ -320,7 +204,6 @@ export function ServersPage({ user }: ServersPageProps) {
       ) : (
         <div className="space-y-4">
           {visibleServers.map((srv) => {
-            const sshExpanded = Boolean(expandedSshIds[srv.id]);
             return (
               <article
                 key={srv.id}
@@ -331,7 +214,12 @@ export function ServersPage({ user }: ServersPageProps) {
                   <div className="min-w-0">
                     <div className="flex items-center gap-3 flex-wrap">
                       <h2 className="font-mono text-base font-bold text-white">{srv.name}</h2>
-                      <StatusIndicator status={srv.status} compact />
+                      <StatusIndicator
+                        status={
+                          testingId === srv.id || testingAll ? 'checking' : getServerIndicator(srv)
+                        }
+                        compact
+                      />
                       <span className="text-slate-600" aria-hidden="true">
                         ·
                       </span>
@@ -346,32 +234,18 @@ export function ServersPage({ user }: ServersPageProps) {
                       <span className="text-slate-600" aria-hidden="true">
                         ·
                       </span>
-                      <span>{srv.os}</span>
+                      <span>{srv.os ?? 'sistema ainda não identificado'}</span>
                       <span className="text-slate-600" aria-hidden="true">
                         ·
                       </span>
-                      <span>Última checagem: {srv.lastCheckedAt}</span>
+                      <span>Última checagem: {formatDateTime(srv.lastCheckedAt, 'nunca')}</span>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 flex-wrap">
                     <button
                       type="button"
-                      onClick={() =>
-                        setExpandedSshIds((prev) => ({ ...prev, [srv.id]: !prev[srv.id] }))
-                      }
-                      aria-expanded={sshExpanded}
-                      aria-label={`Ver saída SSH de ${srv.name}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-300 bg-[#070d1a] border border-blue-950/80 hover:border-blue-500/40 hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <Terminal size={13} className="text-blue-400" aria-hidden="true" />
-                      <span>Saída SSH</span>
-                      {sshExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!canTestServer(user.role) || testingId === srv.id}
+                      disabled={!canTestServer(user.role) || testingId === srv.id || testingAll}
                       onClick={() => handleTestSsh(srv)}
                       title={
                         canTestServer(user.role)
@@ -388,21 +262,36 @@ export function ServersPage({ user }: ServersPageProps) {
                       />
                       <span>{testingId === srv.id ? 'Coletando...' : 'Testar SSH'}</span>
                     </button>
+                    {canCreateServer(user.role) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setEditing(srv)}
+                          aria-label={`Editar ${srv.name}`}
+                          className="p-2 text-slate-300 bg-[#070d1a] border border-blue-950/80 hover:border-blue-500/40 hover:text-white rounded-lg"
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleting(srv)}
+                          aria-label={`Excluir ${srv.name}`}
+                          className="p-2 text-red-400 bg-[#070d1a] border border-blue-950/80 hover:border-red-500/50 hover:text-red-300 rounded-lg"
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
                 {/* Resource Meters */}
                 <ServerMetricsBar server={srv} />
 
-                {/* Expandable Live SSH Diagnostic Terminal */}
-                {sshExpanded && (
-                  <TerminalLogViewer
-                    title={`ssh ${srv.sshUser}@${srv.host}`}
-                    subtitle={`porta ${srv.sshPort}`}
-                    logs={platformService.getServerDiagnosticLogs(srv)}
-                    isRunning={testingId === srv.id}
-                    maxHeightClass="max-h-56"
-                  />
+                {srv.lastError && (
+                  <p role="alert" className="text-xs text-red-300">
+                    Último erro: {srv.lastError}
+                  </p>
                 )}
 
                 {/* Footer System Metadata */}
@@ -410,19 +299,19 @@ export function ServersPage({ user }: ServersPageProps) {
                   <div>
                     <div className="text-slate-400">Runtime Docker</div>
                     <div className="mt-0.5 font-mono text-slate-200 tabular-nums">
-                      Engine {srv.dockerVersion} / Compose {srv.composeVersion}
+                      Engine {srv.dockerVersion ?? '—'} / Compose {srv.composeVersion ?? '—'}
                     </div>
                   </div>
                   <div>
                     <div className="text-slate-400">Uptime & Boot</div>
                     <div className="mt-0.5 font-mono text-slate-200 tabular-nums">
-                      {srv.uptime} · {srv.lastBootAt}
+                      {srv.uptime ?? '—'} · {formatDateTime(srv.lastBootAt)}
                     </div>
                   </div>
                   <div>
                     <div className="text-slate-400">Atualizações (apt-check)</div>
                     <div className="mt-0.5 font-mono text-slate-200 tabular-nums flex items-center gap-1.5">
-                      {srv.securityUpdates > 0 && (
+                      {(srv.securityUpdates ?? 0) > 0 && (
                         <ShieldAlert
                           size={13}
                           className="text-amber-400 shrink-0"
@@ -430,7 +319,8 @@ export function ServersPage({ user }: ServersPageProps) {
                         />
                       )}
                       <span>
-                        {srv.pendingUpdates} pendentes ({srv.securityUpdates} segurança)
+                        {formatNumber(srv.pendingUpdates)} pendentes (
+                        {formatNumber(srv.securityUpdates)} segurança)
                       </span>
                     </div>
                   </div>
@@ -444,290 +334,87 @@ export function ServersPage({ user }: ServersPageProps) {
                       {srv.rebootRequired && (
                         <AlertTriangle size={13} className="shrink-0" aria-hidden="true" />
                       )}
-                      <span>{srv.rebootRequired ? 'Reboot recomendado' : 'Sem pendência'}</span>
+                      <span>
+                        {srv.rebootRequired === null
+                          ? '—'
+                          : srv.rebootRequired
+                            ? 'Reboot recomendado'
+                            : 'Sem pendência'}
+                      </span>
                     </div>
                   </div>
                 </div>
+                {srv.hostKeyFingerprint && (
+                  <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>
+                      Identidade da VPS:{' '}
+                      <span className="font-mono text-slate-300 break-all">
+                        {srv.hostKeyFingerprint}
+                      </span>
+                    </span>
+                    {canCreateServer(user.role) && (
+                      <button
+                        type="button"
+                        onClick={() => setResettingKey(srv)}
+                        className="font-medium text-blue-400 hover:text-blue-300"
+                      >
+                        A VPS foi reinstalada?
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}
         </div>
       )}
 
-      {/* Modal: Cadastrar VPS */}
-      {addModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-vps-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setAddModalOpen(false);
-          }}
-        >
-          <div className="w-full max-w-lg rounded-xl surface-modal max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-blue-950/80">
-              <h2 id="add-vps-title" className="font-display text-base font-semibold text-white">
-                Cadastrar Novo Servidor VPS
-              </h2>
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800/80"
-                aria-label="Fechar cadastro de servidor"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddServer} className="p-6 space-y-4" noValidate>
-              {formError && (
-                <div
-                  role="alert"
-                  className="px-3.5 py-2.5 rounded-lg border border-red-500/40 bg-red-950/40 text-xs text-red-200"
-                >
-                  {formError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor="vps-name" className="block text-xs font-medium text-slate-300 mb-1">
-                    Nome identificador
-                  </label>
-                  <input
-                    id="vps-name"
-                    type="text"
-                    value={formName}
-                    onChange={(e) => setFormName(e.target.value)}
-                    placeholder="vps-prod-02"
-                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="vps-provider" className="block text-xs font-medium text-slate-300 mb-1">
-                    Provedor
-                  </label>
-                  <select
-                    id="vps-provider"
-                    value={formProvider}
-                    onChange={(e) => setFormProvider(e.target.value as VpsServer['provider'])}
-                    className="w-full px-3 py-2 text-sm input-dark rounded-lg"
-                  >
-                    <option value="vps_propria">VPS Própria</option>
-                    <option value="aws">AWS EC2</option>
-                    <option value="outro">Outro provedor</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="sm:col-span-2">
-                  <label htmlFor="vps-host" className="block text-xs font-medium text-slate-300 mb-1">
-                    IP ou Hostname
-                  </label>
-                  <input
-                    id="vps-host"
-                    type="text"
-                    value={formHost}
-                    onChange={(e) => setFormHost(e.target.value)}
-                    placeholder="177.54.142.90"
-                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="vps-port" className="block text-xs font-medium text-slate-300 mb-1">
-                    Porta SSH
-                  </label>
-                  <input
-                    id="vps-port"
-                    type="number"
-                    value={formPort}
-                    onChange={(e) => setFormPort(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums input-dark rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="vps-user" className="block text-xs font-medium text-slate-300 mb-1">
-                  Usuário SSH (grupo docker)
-                </label>
-                <input
-                  id="vps-user"
-                  type="text"
-                  value={formUser}
-                  onChange={(e) => setFormUser(e.target.value)}
-                  placeholder="deploy"
-                  className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="vps-key" className="block text-xs font-medium text-slate-300 mb-1">
-                  Chave Privada SSH (ED25519 / RSA)
-                </label>
-                <textarea
-                  id="vps-key"
-                  rows={4}
-                  value={formKey}
-                  onChange={(e) => setFormKey(e.target.value)}
-                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                  className="w-full px-3 py-2 text-xs font-mono input-dark rounded-lg"
-                />
-                <p className="mt-1 text-xs text-slate-400">
-                  Cifrada com Fernet no backend e nunca exposta novamente após salva (RNF01).
-                </p>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-blue-950/75">
-                <button
-                  type="button"
-                  onClick={() => setAddModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 rounded-lg"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingServer}
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg shadow-[0_6px_20px_-6px_rgba(37,99,235,0.65)]"
-                >
-                  {savingServer ? 'Salvando...' : 'Salvar servidor'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {editing && (
+        <ServerFormModal
+          server={editing === 'new' ? undefined : editing}
+          onSaved={handleSaved}
+          onClose={() => setEditing(null)}
+        />
       )}
-
-      {/* Modal: Provisionamento IaC / Terraform */}
-      {provisionOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="provision-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setProvisionOpen(false);
+      {deleting && (
+        <ConfirmDialog
+          title="Excluir servidor"
+          confirmLabel="Excluir servidor"
+          onConfirm={async () => {
+            await platformService.deleteServer(deleting.id);
+            setServers((prev) => prev.filter((s) => s.id !== deleting.id));
+            setFeedback({ type: 'success', text: `Servidor ${deleting.name} excluído.` });
+            setDeleting(null);
           }}
+          onClose={() => setDeleting(null)}
         >
-          <div className="w-full max-w-2xl rounded-xl surface-modal max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-blue-950/80">
-              <div className="flex items-center gap-2.5">
-                <Cpu size={18} className="text-blue-400" aria-hidden="true" />
-                <h2 id="provision-title" className="font-display text-base font-semibold text-white">
-                  Provisionamento IaC / Bootstrap Terraform (RNF03)
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setProvisionOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800/80"
-                aria-label="Fechar gerador de plano Terraform"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleGeneratePlan} className="p-6 space-y-4">
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Integrado ao endpoint{' '}
-                <code className="font-mono text-blue-300">POST /api/v1/provision</code> do backend
-                FastAPI para gerar planos de bootstrap Ubuntu 24.04 LTS (Docker, Compose, Nginx, UFW
-                e usuário deploy).
-              </p>
-
-              {provisionError && (
-                <div
-                  role="alert"
-                  className="px-3.5 py-2.5 rounded-lg border border-red-500/40 bg-red-950/40 text-xs text-red-200"
-                >
-                  {provisionError}
-                </div>
-              )}
-
-              <div>
-                <span className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Provedor de destino
-                </span>
-                <div className="inline-flex p-1 bg-[#050810] border border-blue-950/80 rounded-lg gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setProvisionProvider('vps')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                      provisionProvider === 'vps'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    VPS Própria (Linux)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setProvisionProvider('aws')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                      provisionProvider === 'aws'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    AWS (EC2)
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="provision-prompt"
-                  className="block text-xs font-medium text-slate-300 mb-1.5"
-                >
-                  Especificação da infraestrutura
-                </label>
-                <textarea
-                  id="provision-prompt"
-                  rows={3}
-                  value={provisionPrompt}
-                  onChange={(e) => setProvisionPrompt(e.target.value)}
-                  className="w-full px-3 py-2 text-sm input-dark rounded-lg"
-                />
-              </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={provisioning}
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg shadow-[0_6px_20px_-6px_rgba(37,99,235,0.65)]"
-                >
-                  {provisioning ? 'Gerando plano...' : 'Gerar plano de execução'}
-                </button>
-              </div>
-
-              {provisionResult && (
-                <div className="mt-4 pt-4 border-t border-blue-950/75 space-y-3">
-                  <div className="text-sm font-semibold text-emerald-400">
-                    {provisionResult.message}
-                  </div>
-                  {provisionResult.plan && (
-                    <>
-                      <div className="text-xs text-slate-400">
-                        Recursos previstos ({provisionResult.plan.resources.length}):{' '}
-                        <span className="font-mono text-blue-300">
-                          {provisionResult.plan.resources.join(', ')}
-                        </span>
-                      </div>
-                      {provisionResult.plan.terraformSnippet && (
-                        <pre className="p-4 rounded-lg bg-[#04070e] border border-blue-950/80 text-slate-200 font-mono text-xs overflow-x-auto leading-6">
-                          {provisionResult.plan.terraformSnippet}
-                        </pre>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-            </form>
-          </div>
-        </div>
+          <p>
+            Excluir <strong className="text-white">{deleting.name}</strong> da plataforma? A VPS em
+            si não é alterada. Servidores em uso por uma aplicação não podem ser excluídos.
+          </p>
+        </ConfirmDialog>
+      )}
+      {resettingKey && (
+        <ConfirmDialog
+          title="Aceitar nova identidade"
+          confirmLabel="Aceitar no próximo teste"
+          onConfirm={async () => {
+            await platformService.resetHostKey(resettingKey.id);
+            await loadServers();
+            setFeedback({
+              type: 'success',
+              text: `Teste a conexão de ${resettingKey.name} para registrar a nova identidade.`,
+            });
+            setResettingKey(null);
+          }}
+          onClose={() => setResettingKey(null)}
+        >
+          <p>
+            A identidade garante que a plataforma está falando com a VPS certa. Só continue se{' '}
+            <strong className="text-white">{resettingKey.name}</strong> foi mesmo reinstalada: uma
+            mudança inesperada pode ser alguém se passando por ela.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

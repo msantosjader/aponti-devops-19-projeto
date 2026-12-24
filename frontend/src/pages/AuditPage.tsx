@@ -1,20 +1,34 @@
 import { Download, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { FeedbackBanner } from '../components/FeedbackBanner';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type { AuditAction, AuditLog } from '../types/domain';
 import { filterAuditLogs, formatAuditCsv } from '../utils/filters';
+import { formatDateTime } from '../utils/format';
 
 const ACTION_LABELS: Record<AuditAction, string> = {
+  login: 'Login',
+  user_create: 'Novo usuário',
+  user_update: 'Edição de usuário',
+  job_title_create: 'Novo cargo',
+  job_title_update: 'Edição de cargo',
+  job_title_delete: 'Exclusão de cargo',
+  integration_update: 'Integração GitHub',
+  server_create: 'Nova VPS',
+  server_update: 'Edição de VPS',
+  server_delete: 'Exclusão de VPS',
+  server_test: 'Teste SSH',
+  server_host_key_reset: 'Nova identidade da VPS',
+  app_create: 'Nova aplicação',
+  app_update: 'Edição de aplicação',
+  app_delete: 'Exclusão de aplicação',
+  app_env_create: 'Novo ambiente',
+  app_env_update: 'Edição de ambiente',
+  app_env_delete: 'Exclusão de ambiente',
+  env_update: 'Variáveis',
   deploy: 'Deploy',
   rollback: 'Rollback',
-  env_update: 'Variáveis Env',
-  server_create: 'Cadastro VPS',
-  server_test: 'Teste SSH',
-  user_create: 'Novo Usuário',
-  user_update: 'Edição Usuário',
-  integration_update: 'Integração GitHub',
-  provision: 'Plano Terraform',
-  login: 'Login Magic Link',
 };
 
 export function AuditPage() {
@@ -22,11 +36,13 @@ export function AuditPage() {
   const [actionFilter, setActionFilter] = useState<AuditAction | 'all'>('all');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     platformService
       .listAuditLogs()
       .then(setLogs)
+      .catch((err: unknown) => setError(errorMessage(err, 'Erro ao carregar a auditoria.')))
       .finally(() => setLoading(false));
   }, []);
 
@@ -51,7 +67,8 @@ export function AuditPage() {
             Trilha de Auditoria
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Registro imutável de acessos, alterações de segredos, testes SSH, deploys e rollbacks (RF08).
+            Registro imutável de acessos, alterações de segredos, testes SSH, deploys e rollbacks
+            (RF08).
           </p>
         </div>
 
@@ -65,6 +82,8 @@ export function AuditPage() {
           <span>Exportar CSV ({filtered.length})</span>
         </button>
       </div>
+
+      <FeedbackBanner feedback={error ? { type: 'error', text: error } : null} />
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
@@ -123,7 +142,7 @@ export function AuditPage() {
                 {filtered.map((entry) => (
                   <tr key={entry.id} className="hover:bg-blue-950/20 transition-colors">
                     <td className="py-3 px-5 font-mono tabular-nums text-slate-400 whitespace-nowrap">
-                      {entry.timestamp}
+                      {formatDateTime(entry.timestamp)}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-200 whitespace-nowrap">
                       {entry.actor}

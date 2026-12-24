@@ -1,8 +1,11 @@
 import { GitBranch, KeyRound, ShieldAlert } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { FeedbackBanner, type Feedback } from '../components/FeedbackBanner';
 import { StatusIndicator } from '../components/StatusIndicator';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type { AuthUser, GitHubIntegration, GitHubRepoOption } from '../types/domain';
+import { formatDateTime } from '../utils/format';
 import { canConfigureIntegrations, getRoleLabel } from '../utils/rbac';
 
 interface IntegrationsPageProps {
@@ -15,20 +18,22 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
   const [organization, setOrganization] = useState('');
   const [token, setToken] = useState('');
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   const isAdmin = canConfigureIntegrations(user.role);
 
   useEffect(() => {
     if (!isAdmin) return;
-    Promise.all([
-      platformService.getGitHubIntegration(),
-      platformService.listGitHubRepos(),
-    ]).then(([gh, repoList]) => {
-      setIntegration(gh);
-      setOrganization(gh.organization);
-      setRepos(repoList);
-    });
+    platformService
+      .getGitHubIntegration()
+      .then(async (gh) => {
+        setIntegration(gh);
+        setOrganization(gh.organization);
+        if (gh.status === 'connected') setRepos(await platformService.listGitHubRepos());
+      })
+      .catch((err: unknown) =>
+        setFeedback({ type: 'error', text: errorMessage(err, 'Erro ao carregar a integração.') }),
+      );
   }, [isAdmin]);
 
   if (!isAdmin) {
@@ -78,7 +83,7 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
     } catch (err: unknown) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao salvar credencial GitHub.',
+        text: errorMessage(err, 'Erro ao salvar credencial GitHub.'),
       });
     } finally {
       setSaving(false);
@@ -97,18 +102,7 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
         </p>
       </div>
 
-      {feedback && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`px-4 py-3 rounded-xl border text-sm ${
-            feedback.type === 'error'
-              ? 'border-red-500/40 bg-red-950/40 text-red-200'
-              : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} />
 
       {/* Current Integration Card + Update Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -121,7 +115,13 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
             {integration && <StatusIndicator status={integration.status} compact />}
           </div>
 
-          {integration && (
+          {integration?.status === 'disconnected' && (
+            <p className="text-xs text-slate-400 border-t border-blue-950/75 pt-4">
+              Nenhuma credencial salva. Sem ela não é possível cadastrar aplicações nem fazer
+              deploy.
+            </p>
+          )}
+          {integration?.status === 'connected' && (
             <dl className="space-y-3 text-xs border-t border-blue-950/75 pt-4">
               <div>
                 <dt className="text-slate-400">Organização GitHub</dt>
@@ -144,7 +144,7 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
               <div>
                 <dt className="text-slate-400">Última atualização</dt>
                 <dd className="mt-0.5 font-mono text-slate-400 tabular-nums">
-                  {integration.updatedAt} por {integration.updatedBy}
+                  {formatDateTime(integration.updatedAt)} por {integration.updatedBy ?? '—'}
                 </dd>
               </div>
             </dl>
@@ -156,9 +156,10 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
             Atualizar Organização ou Rotacionar PAT
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Recomendado usar um Fine-grained Personal Access Token com leitura apenas em{' '}
+            Use um token clássico (<code className="font-mono">ghp_</code>) com os escopos{' '}
             <code className="font-mono text-blue-300">repo</code> e{' '}
-            <code className="font-mono text-blue-300">read:packages</code>.
+            <code className="font-mono text-blue-300">read:packages</code>. O GitHub não aceita
+            tokens fine-grained para baixar imagens do GHCR.
           </p>
 
           <form onSubmit={handleSave} className="mt-5 space-y-4" noValidate>
@@ -185,7 +186,7 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
                 type="password"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                placeholder="github_pat_..."
+                placeholder="ghp_..."
                 className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
               />
             </div>

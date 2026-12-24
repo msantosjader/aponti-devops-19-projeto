@@ -5,7 +5,7 @@
 > 2. Ao assumir um item, crie uma branch a partir de `develop` (ex.: `feat/backend-auth-magic-link`) e marque o checkbox `[x]` no mesmo PR.
 > 3. Todo PR deve passar nos checks locais antes do push:
 >    - Backend (`cd backend`): `uv run ruff check . && uv run ruff format --check . && uv run pytest tests/ -v && uv run bandit -c pyproject.toml -r app`
->    - Frontend (`cd frontend`): `npm run typecheck && npm run lint && npm run build`
+>    - Frontend (`cd frontend`): `npm run typecheck && npm run lint && npm test && npm run build`
 
 ---
 
@@ -145,7 +145,7 @@
 ## 5. Frontend — Integração com API Real (`RF01`–`RF08`)
 
 ### TASK-10: Substituir mocks por cliente HTTP FastAPI em `platformService.ts`
-- [ ] **Assumir TASK-10**
+- [x] **Assumir TASK-10**
 - **Arquivos alvo:**
   - `frontend/src/services/apiClient.ts` (novo) e `frontend/src/services/platformService.ts`
   - `frontend/src/pages/LoginPage.tsx` (tratar rota `/auth/verify?token=...` via URL)
@@ -157,7 +157,7 @@
 - **Critério de aceite:** `npm run typecheck && npm run lint && npm run build` passando e fluxo completo funcionando contra o backend local.
 
 ### TASK-11: Polling de status e logs durante deploy ativo
-- [ ] **Assumir TASK-11**
+- [x] **Assumir TASK-11**
 - **Arquivos alvo:** `frontend/src/pages/AppDetailPage.tsx` e `DeploysPage.tsx`
 - **Especificação:**
   - Enquanto houver deploy com `status === 'running'`, fazer polling a cada 2–3s em `GET /api/v1/deployments/{id}/logs` atualizando o terminal em tempo real até atingir `success` ou `failed`.

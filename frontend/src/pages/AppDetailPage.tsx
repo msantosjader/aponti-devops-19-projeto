@@ -2,32 +2,38 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  ExternalLink,
   GitBranch,
-  KeyRound,
-  Lock,
+  Pencil,
   Play,
   Plus,
   RotateCcw,
   ShieldAlert,
   Trash2,
-  X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { EnvVarsSection } from '../components/EnvVarsSection';
+import { EnvironmentFormModal } from '../components/EnvironmentFormModal';
+import { FeedbackBanner, type Feedback } from '../components/FeedbackBanner';
+import { Field, FormModal, inputClass } from '../components/Modal';
 import { ServerMetricsBar } from '../components/ServerMetricsBar';
 import { StatusIndicator } from '../components/StatusIndicator';
 import { TerminalLogViewer } from '../components/TerminalLogViewer';
-import { useDeployPolling } from '../hooks/useDeployPolling';
+import { usePolling } from '../hooks/usePolling';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type {
   Application,
   AuthUser,
   Deployment,
-  EnvVarItem,
   EnvironmentName,
   VpsServer,
 } from '../types/domain';
-import { validateEnvVarInput } from '../utils/filters';
+import { getDomainNotice } from '../utils/domainStatus';
+import { getServerIndicator } from '../utils/filters';
+import { formatDateTime, formatDuration } from '../utils/format';
 import {
   canCreateApp,
   canEditEnvVars,
@@ -42,210 +48,140 @@ interface AppDetailPageProps {
 
 const ALL_ENVS: EnvironmentName[] = ['dev', 'staging', 'prod'];
 
+const FORCE_LABEL =
+  'Excluir mesmo sem acesso à VPS. O container pode continuar rodando nela até ser removido à mão.';
+
+function describeResult(deployment: Deployment): Feedback {
+  const version = `${deployment.versionTag} (${deployment.commitSha})`;
+  if (deployment.status === 'failed') {
+    return { type: 'error', text: `A versão ${version} falhou. Veja o motivo nos logs.` };
+  }
+  const action = deployment.status === 'rolled_back' ? 'Rollback para' : 'Deploy de';
+  return { type: 'success', text: `${action} ${version} concluído em ${deployment.environment}.` };
+}
+
+interface IconButtonProps {
+  label: string;
+  danger?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}
+
+function IconButton({ label, danger = false, onClick, children }: IconButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className={`p-1.5 rounded-md hover:bg-slate-800/80 ${
+        danger ? 'text-red-400 hover:text-red-300' : 'text-slate-400 hover:text-white'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+type Dialog = 'add-env' | 'edit-env' | 'delete-env' | 'edit-app' | 'delete-app';
+
 export function AppDetailPage({ user }: AppDetailPageProps) {
-  const { appId } = useParams<{ appId: string }>();
+  const { appId = '' } = useParams<{ appId: string }>();
+  // A chave recomeça a tela do zero ao trocar de aplicação.
+  return <AppDetail key={appId} appId={appId} user={user} />;
+}
+
+function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
+  const navigate = useNavigate();
   const [app, setApp] = useState<Application | null>(null);
   const [servers, setServers] = useState<VpsServer[]>([]);
-  const [selectedEnv, setSelectedEnv] = useState<EnvironmentName>('prod');
-  const [targetServerId, setTargetServerId] = useState<string>('');
-  const [envVars, setEnvVars] = useState<EnvVarItem[]>([]);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [preferredEnv, setPreferredEnv] = useState<EnvironmentName>('prod');
+  // Vazio quer dizer "a VPS atual do ambiente".
+  const [chosenServerId, setChosenServerId] = useState('');
   const [activeLogDepId, setActiveLogDepId] = useState<string | null>(null);
   const [logMode, setLogMode] = useState<'deploy' | 'container'>('deploy');
+  const [containerLogs, setContainerLogs] = useState<string[]>([]);
   const [copiedDomain, setCopiedDomain] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
 
-  // Env var form
-  const [envKey, setEnvKey] = useState('');
-  const [envValue, setEnvValue] = useState('');
-  const [envSecret, setEnvSecret] = useState(true);
-  const [envError, setEnvError] = useState<string | null>(null);
-
-  // Add environment modal
-  const [addEnvOpen, setAddEnvOpen] = useState(false);
-  const [newEnvName, setNewEnvName] = useState<EnvironmentName>('staging');
-  const [newEnvBranch, setNewEnvBranch] = useState('staging');
-  const [newEnvDomain, setNewEnvDomain] = useState('');
-  const [newEnvPort, setNewEnvPort] = useState('3000');
-  const [newEnvServerId, setNewEnvServerId] = useState('');
-  const [newEnvError, setNewEnvError] = useState<string | null>(null);
-
-  const loadData = useCallback(
-    async (envOverride?: EnvironmentName) => {
-      if (!appId) return;
-      try {
-        const [appData, srvList, depList] = await Promise.all([
-          platformService.getApp(appId),
-          platformService.listServers(),
-          platformService.listDeployments(appId),
-        ]);
-
-        if (!appData) {
-          setApp(null);
-          return;
-        }
-        setApp(appData);
-        setServers(srvList);
-        setDeployments(depList);
-
-        const resolvedEnv =
-          envOverride ??
-          (appData.environments.some((e) => e.environment === selectedEnv)
-            ? selectedEnv
-            : appData.environments[0]?.environment ?? 'prod');
-        setSelectedEnv(resolvedEnv);
-
-        const envObj = appData.environments.find((e) => e.environment === resolvedEnv);
-        if (envObj) {
-          setTargetServerId((prev) => prev || envObj.serverId);
-        }
-
-        const vars = await platformService.listEnvVars(appId, resolvedEnv);
-        setEnvVars(vars);
-
-        const envDeps = depList.filter((d) => d.environment === resolvedEnv);
-        setActiveLogDepId((prev) => {
-          if (prev && envDeps.some((d) => d.id === prev)) return prev;
-          return envDeps[0]?.id ?? null;
-        });
-      } finally {
-        setLoading(false);
-      }
-    },
-    [appId, selectedEnv],
+  const load = useCallback(
+    () =>
+      Promise.all([
+        platformService.getApp(appId),
+        platformService.listServers(),
+        platformService.listDeployments(appId),
+      ])
+        .then(([appData, serverList, deploymentList]) => {
+          setApp(appData);
+          setServers(serverList);
+          setDeployments(deploymentList);
+        })
+        .catch((err: unknown) => setLoadError(errorMessage(err, 'Erro ao carregar a aplicação.')))
+        .finally(() => setLoading(false)),
+    [appId],
   );
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    void load();
+  }, [load]);
 
-  const handleSelectEnv = async (env: EnvironmentName) => {
-    setSelectedEnv(env);
-    setFeedback(null);
-    setEnvError(null);
-    const envObj = app?.environments.find((e) => e.environment === env);
-    if (envObj) setTargetServerId(envObj.serverId);
-    if (appId) {
-      const vars = await platformService.listEnvVars(appId, env);
-      setEnvVars(vars);
-      const envDeps = deployments.filter((d) => d.environment === env);
-      setActiveLogDepId(envDeps[0]?.id ?? null);
-    }
-  };
-
-  // TASK-11: Poll active running deployment via custom hook
-  const runningDep = deployments.find((d) => d.status === 'running');
-  const handlePollUpdate = useCallback((fresh: Deployment) => {
-    setDeployments((prev) => prev.map((d) => (d.id === fresh.id ? fresh : d)));
-  }, []);
-  const handlePollComplete = useCallback(
-    (fresh: Deployment, refreshedApp: Application | null) => {
-      if (refreshedApp) setApp(refreshedApp);
-      setFeedback({
-        type: fresh.status === 'success' ? 'success' : 'error',
-        text:
-          fresh.status === 'success'
-            ? `Deploy ${fresh.versionTag} (${fresh.commitSha}) concluído com HTTP 200 OK.`
-            : `Deploy ${fresh.versionTag} falhou na validação de saúde.`,
-      });
-    },
-    [],
-  );
-
-  useDeployPolling({
-    runningDeploymentId: runningDep?.id ?? null,
-    appId,
-    onUpdate: handlePollUpdate,
-    onComplete: handlePollComplete,
-  });
-
-  const handleDeploy = async () => {
-    if (!app || !canTriggerDeploy(user.role, selectedEnv)) return;
-    setFeedback(null);
-    setLogMode('deploy');
-    setBusyAction(true);
-    try {
-      const dep = await platformService.triggerDeploy(app.id, selectedEnv, targetServerId);
-      setDeployments((prev) => [dep, ...prev]);
-      setActiveLogDepId(dep.id);
-    } catch (err: unknown) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao disparar deploy.',
-      });
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleRollback = async (dep: Deployment) => {
-    if (!canRollback(user.role, dep.environment)) return;
-    setFeedback(null);
-    setLogMode('deploy');
-    setBusyAction(true);
-    try {
-      const rolled = await platformService.rollbackDeployment(dep.id);
-      setDeployments((prev) => [rolled, ...prev]);
-      setActiveLogDepId(rolled.id);
-      const refreshedApp = await platformService.getApp(dep.appId);
-      if (refreshedApp) setApp(refreshedApp);
-      setFeedback({
-        type: 'success',
-        text: `Rollback para ${dep.versionTag} (${dep.commitSha}) concluído e validado com HTTP 200 OK.`,
-      });
-    } catch (err: unknown) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao executar rollback.',
-      });
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleSaveEnvVar = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!app || !canEditEnvVars(user.role, selectedEnv)) return;
-    const validationErr = validateEnvVarInput(
-      envKey,
-      envValue,
-      envVars.map((v) => v.key),
+  const runningDeployments = deployments.filter((d) => d.status === 'running');
+  usePolling(async () => {
+    const fresh = await Promise.all(
+      runningDeployments.map((d) => platformService.getDeployment(d.id)),
     );
-    if (validationErr) {
-      setEnvError(validationErr);
-      return;
-    }
+    const finished = fresh.find((d) => d.status !== 'running');
+    // Lê a aplicação antes de mostrar o fim, para a versão ativa mudar junto.
+    if (finished) setApp(await platformService.getApp(appId));
+    setDeployments((prev) => prev.map((d) => fresh.find((f) => f.id === d.id) ?? d));
+    if (finished) setFeedback(describeResult(finished));
+  }, runningDeployments.length > 0);
 
-    setEnvError(null);
+  const closeDialog = () => setDialog(null);
+
+  const handleSelectEnv = (environment: EnvironmentName) => {
+    setPreferredEnv(environment);
+    setChosenServerId('');
+    setActiveLogDepId(null);
+    setLogMode('deploy');
+    setFeedback(null);
+  };
+
+  const handleEnvironmentSaved = (updated: Application, environment: EnvironmentName) => {
+    setApp(updated);
+    handleSelectEnv(environment);
+    closeDialog();
+    setFeedback({ type: 'success', text: `Ambiente ${environment} salvo.` });
+  };
+
+  const startAction = async (start: () => Promise<Deployment>, failure: string) => {
+    setFeedback(null);
+    setLogMode('deploy');
+    setBusyAction(true);
     try {
-      const saved = await platformService.saveEnvVar({
-        appId: app.id,
-        environment: selectedEnv,
-        key: envKey,
-        value: envValue,
-        isSecret: envSecret,
-      });
-      setEnvVars((prev) => [saved, ...prev]);
-      setEnvKey('');
-      setEnvValue('');
-      setFeedback({
-        type: 'success',
-        text: `Variável ${saved.key} salva em ${selectedEnv} (${
-          saved.isSecret ? 'cifrada e mascarada' : 'pública'
-        }).`,
-      });
+      const started = await start();
+      setDeployments((prev) => [started, ...prev]);
+      setActiveLogDepId(started.id);
     } catch (err: unknown) {
-      setEnvError(err instanceof Error ? err.message : 'Erro ao salvar variável.');
+      setFeedback({ type: 'error', text: errorMessage(err, failure) });
+    } finally {
+      setBusyAction(false);
     }
   };
 
-  const handleDeleteEnvVar = async (item: EnvVarItem) => {
-    if (!app || !canEditEnvVars(user.role, selectedEnv)) return;
-    await platformService.deleteEnvVar(app.id, selectedEnv, item.id);
-    setEnvVars((prev) => prev.filter((v) => v.id !== item.id));
-    setFeedback({ type: 'success', text: `Variável ${item.key} removida de ${selectedEnv}.` });
+  const showContainerLogs = async (deploymentId: string) => {
+    setLogMode('container');
+    setContainerLogs(['Lendo os logs na VPS...']);
+    try {
+      setContainerLogs(await platformService.getContainerLogs(deploymentId));
+    } catch (err: unknown) {
+      setContainerLogs([errorMessage(err, 'Não foi possível ler os logs do container.')]);
+    }
   };
 
   const handleCopyDomain = async (domain: string) => {
@@ -254,57 +190,7 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
       setCopiedDomain(true);
       window.setTimeout(() => setCopiedDomain(false), 1600);
     } catch {
-      // ignore
-    }
-  };
-
-  const missingEnvs = app
-    ? ALL_ENVS.filter((e) => !app.environments.some((x) => x.environment === e))
-    : [];
-
-  const openAddEnvModal = () => {
-    if (!app || missingEnvs.length === 0) return;
-    const next = missingEnvs[0];
-    setNewEnvName(next);
-    setNewEnvBranch(next === 'prod' ? 'main' : next);
-    setNewEnvDomain(`${next}-${app.name}.terabits.com.br`);
-    setNewEnvPort(String(app.environments[0]?.port ?? 3000));
-    setNewEnvServerId(servers.find((s) => s.status === 'online')?.id ?? servers[0]?.id ?? '');
-    setNewEnvError(null);
-    setAddEnvOpen(true);
-  };
-
-  const handleAddEnvironment = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!app) return;
-    const portNum = Number(newEnvPort);
-    if (!newEnvDomain.trim().includes('.')) {
-      setNewEnvError('Informe um domínio válido.');
-      return;
-    }
-    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
-      setNewEnvError('Informe uma porta válida (1–65535).');
-      return;
-    }
-
-    try {
-      const updated = await platformService.addEnvironment(app.id, {
-        environment: newEnvName,
-        serverId: newEnvServerId,
-        branch: newEnvBranch,
-        domain: newEnvDomain,
-        port: portNum,
-        healthPath: app.environments[0]?.healthPath ?? '/health',
-      });
-      setApp(updated);
-      setAddEnvOpen(false);
-      await handleSelectEnv(newEnvName);
-      setFeedback({
-        type: 'success',
-        text: `Ambiente ${newEnvName.toUpperCase()} adicionado à aplicação ${app.name}.`,
-      });
-    } catch (err: unknown) {
-      setNewEnvError(err instanceof Error ? err.message : 'Erro ao adicionar ambiente.');
+      // Sem permissão para a área de transferência; o endereço continua visível.
     }
   };
 
@@ -315,7 +201,9 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
   if (!app) {
     return (
       <div className="p-8 rounded-xl surface-card space-y-3">
-        <p className="text-sm font-semibold text-white">Aplicação não encontrada</p>
+        <p role="alert" className="text-sm font-semibold text-white">
+          {loadError}
+        </p>
         <Link to="/apps" className="text-sm font-medium text-blue-400 hover:underline">
           Voltar para lista de aplicações
         </Link>
@@ -323,23 +211,34 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
     );
   }
 
-  const currentEnv = app.environments.find((e) => e.environment === selectedEnv);
-  const selectedServer = servers.find((s) => s.id === (targetServerId || currentEnv?.serverId));
+  const currentEnv =
+    app.environments.find((e) => e.environment === preferredEnv) ?? app.environments[0];
+  const selectedEnv = currentEnv?.environment ?? preferredEnv;
+  const domainNotice = currentEnv ? getDomainNotice(currentEnv) : null;
+  const targetServerId = chosenServerId || currentEnv?.serverId || '';
+  const selectedServer = servers.find((s) => s.id === targetServerId);
   const envDeployments = deployments.filter((d) => d.environment === selectedEnv);
-  const inspectedDep =
-    envDeployments.find((d) => d.id === activeLogDepId) ?? envDeployments[0] ?? null;
+  const inspectedDep = envDeployments.find((d) => d.id === activeLogDepId) ?? envDeployments[0];
+  const isDeploying = envDeployments.some((d) => d.status === 'running');
+  // O container no ar é o do último deploy que deu certo.
+  const activeDep = envDeployments.find(
+    (d) => d.status === 'success' || d.status === 'rolled_back',
+  );
   const deployRestriction = getPermissionRestrictionMessage(
     user.role,
     selectedEnv,
     'disparar deploy ou rollback',
   );
-  const canEditThisEnv = canEditEnvVars(user.role, selectedEnv);
   const canDeployThisEnv = canTriggerDeploy(user.role, selectedEnv);
+  const missingEnvs = ALL_ENVS.filter(
+    (name) =>
+      canTriggerDeploy(user.role, name) && !app.environments.some((e) => e.environment === name),
+  );
+  const canDeleteApp =
+    canCreateApp(user.role) &&
+    app.environments.every((e) => canTriggerDeploy(user.role, e.environment));
 
-  const displayedLogs =
-    logMode === 'container'
-      ? platformService.getContainerLogs(app, selectedEnv)
-      : inspectedDep?.logs ?? [];
+  const displayedLogs = logMode === 'container' ? containerLogs : (inspectedDep?.logs ?? []);
 
   return (
     <div className="space-y-6">
@@ -355,7 +254,25 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
 
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <h1 className="font-mono text-2xl font-bold tracking-tight text-white">{app.name}</h1>
+            <div className="flex items-center gap-1">
+              <h1 className="mr-2 font-mono text-2xl font-bold tracking-tight text-white">
+                {app.name}
+              </h1>
+              {canCreateApp(user.role) && (
+                <IconButton label={`Editar ${app.name}`} onClick={() => setDialog('edit-app')}>
+                  <Pencil size={14} aria-hidden="true" />
+                </IconButton>
+              )}
+              {canDeleteApp && (
+                <IconButton
+                  danger
+                  label={`Excluir ${app.name}`}
+                  onClick={() => setDialog('delete-app')}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </IconButton>
+              )}
+            </div>
             <div className="mt-1 flex items-center gap-2 text-xs text-slate-400 flex-wrap">
               <span className="text-blue-300/90">{app.stack}</span>
               <span aria-hidden="true">·</span>
@@ -393,10 +310,10 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
               ))}
             </div>
 
-            {canCreateApp(user.role) && missingEnvs.length > 0 && (
+            {missingEnvs.length > 0 && (
               <button
                 type="button"
-                onClick={openAddEnvModal}
+                onClick={() => setDialog('add-env')}
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-300 bg-[#0d172b] border border-blue-800/60 hover:bg-blue-950/70 rounded-lg transition-colors whitespace-nowrap"
               >
                 <Plus size={13} aria-hidden="true" />
@@ -418,18 +335,7 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
         </div>
       )}
 
-      {feedback && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`px-4 py-3 rounded-xl border text-sm ${
-            feedback.type === 'error'
-              ? 'border-red-500/40 bg-red-950/40 text-red-200'
-              : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} />
 
       {/* Environment Summary + Deploy Trigger */}
       {currentEnv && (
@@ -441,6 +347,23 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
                   Ambiente <span className="font-mono uppercase">{currentEnv.environment}</span>
                 </h2>
                 <StatusIndicator status={currentEnv.healthStatus} compact />
+                {canDeployThisEnv && (
+                  <span className="inline-flex">
+                    <IconButton
+                      label={`Editar ambiente ${selectedEnv}`}
+                      onClick={() => setDialog('edit-env')}
+                    >
+                      <Pencil size={13} aria-hidden="true" />
+                    </IconButton>
+                    <IconButton
+                      danger
+                      label={`Excluir ambiente ${selectedEnv}`}
+                      onClick={() => setDialog('delete-env')}
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </IconButton>
+                  </span>
+                )}
               </div>
               <div className="text-xs text-slate-300 font-mono flex items-center gap-x-3 gap-y-1 flex-wrap">
                 <button
@@ -456,6 +379,17 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
                     <Copy size={11} />
                   )}
                 </button>
+                {currentEnv.publishedDomain && (
+                  <a
+                    href={`https://${currentEnv.publishedDomain}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-blue-300 hover:text-blue-200 transition-colors"
+                  >
+                    Abrir
+                    <ExternalLink size={11} aria-hidden="true" />
+                  </a>
+                )}
                 <span className="text-slate-400">porta {currentEnv.port}</span>
                 <span className="text-slate-400">health {currentEnv.healthPath}</span>
                 <span className="text-slate-400">branch {currentEnv.branch}</span>
@@ -463,11 +397,22 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
               <div className="text-xs text-slate-400">
                 Versão ativa:{' '}
                 <span className="font-mono font-medium text-white">
-                  {currentEnv.currentVersion}
+                  {currentEnv.currentVersion ?? 'nenhuma'}
                 </span>{' '}
                 · Último deploy:{' '}
-                <span className="font-mono text-slate-300">{currentEnv.lastDeployAt}</span>
+                <span className="font-mono text-slate-300">
+                  {formatDateTime(currentEnv.lastDeployAt, 'nunca')}
+                </span>
               </div>
+              {domainNotice && (
+                <p
+                  className={`text-xs break-words ${
+                    domainNotice.type === 'error' ? 'text-red-300' : 'text-slate-400'
+                  }`}
+                >
+                  {domainNotice.text}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
@@ -480,14 +425,14 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
                 </label>
                 <select
                   id="target-vps-select"
-                  value={targetServerId || currentEnv.serverId}
-                  disabled={!canDeployThisEnv}
-                  onChange={(e) => setTargetServerId(e.target.value)}
+                  value={targetServerId}
+                  disabled={!canDeployThisEnv || isDeploying}
+                  onChange={(e) => setChosenServerId(e.target.value)}
                   className="px-3 py-2 text-xs font-mono input-dark rounded-lg disabled:opacity-50"
                 >
                   {servers.map((srv) => (
                     <option key={srv.id} value={srv.id}>
-                      {srv.name} ({srv.status})
+                      {srv.name}
                     </option>
                   ))}
                 </select>
@@ -495,12 +440,17 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
 
               <button
                 type="button"
-                disabled={!canDeployThisEnv || busyAction || Boolean(runningDep)}
-                onClick={handleDeploy}
+                disabled={!canDeployThisEnv || busyAction || isDeploying}
+                onClick={() =>
+                  startAction(
+                    () => platformService.triggerDeploy(app.id, selectedEnv, targetServerId),
+                    'Erro ao disparar deploy.',
+                  )
+                }
                 className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-45 disabled:cursor-not-allowed rounded-lg shadow-[0_8px_24px_-6px_rgba(37,99,235,0.75)] transition-all whitespace-nowrap shrink-0"
               >
                 <Play size={14} aria-hidden="true" />
-                <span>{runningDep ? 'Deploy em execução...' : 'Disparar Deploy'}</span>
+                <span>{isDeploying ? 'Deploy em execução...' : 'Disparar Deploy'}</span>
               </button>
             </div>
           </div>
@@ -513,12 +463,18 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
                   <strong className="font-mono text-white">{selectedServer.name}</strong> (
                   {selectedServer.host})
                 </span>
-                <StatusIndicator status={selectedServer.status} compact />
+                <StatusIndicator status={getServerIndicator(selectedServer)} compact />
               </div>
               <ServerMetricsBar server={selectedServer} compact />
             </div>
           )}
         </section>
+      )}
+
+      {!currentEnv && (
+        <p className="p-8 rounded-xl surface-card text-center text-sm text-slate-400">
+          Esta aplicação não tem ambientes. Adicione um para fazer o primeiro deploy.
+        </p>
       )}
 
       {/* Terminal Logs & History Grid */}
@@ -578,8 +534,8 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
                           {dep.commitMessage}
                         </div>
                         <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400">
-                          {dep.serverName} · {dep.triggeredBy} · {dep.startedAt} ·{' '}
-                          {dep.durationSeconds}s
+                          {dep.serverName} · {dep.triggeredBy} · {formatDateTime(dep.startedAt)} ·{' '}
+                          {formatDuration(dep.durationSeconds)}
                         </div>
                       </button>
 
@@ -590,8 +546,13 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
                       ) : dep.status === 'success' ? (
                         <button
                           type="button"
-                          disabled={!canDoRollback || busyAction}
-                          onClick={() => handleRollback(dep)}
+                          disabled={!canDoRollback || busyAction || isDeploying}
+                          onClick={() =>
+                            startAction(
+                              () => platformService.rollbackDeployment(dep.id),
+                              'Erro ao executar rollback.',
+                            )
+                          }
                           aria-label={`Executar rollback para ${dep.versionTag} (${dep.commitSha})`}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#080f1f] border border-blue-900/70 hover:border-blue-500/50 hover:text-white disabled:opacity-45 disabled:cursor-not-allowed rounded-md whitespace-nowrap shrink-0 transition-colors"
                         >
@@ -646,8 +607,9 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLogMode('container')}
-                  className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                  disabled={!activeDep}
+                  onClick={() => activeDep && showContainerLogs(activeDep.id)}
+                  className={`disabled:opacity-45 disabled:cursor-not-allowed px-2 py-0.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
                     logMode === 'container'
                       ? 'bg-blue-600 text-white'
                       : 'text-slate-400 hover:text-slate-200'
@@ -661,278 +623,132 @@ export function AppDetailPage({ user }: AppDetailPageProps) {
         </section>
       </div>
 
-      {/* Environment Variables Section (RF05) */}
-      <section className="rounded-xl surface-card overflow-hidden">
-        <div className="px-5 py-4 border-b border-blue-950/75 flex items-center justify-between gap-4">
-          <div>
-            <h2 className="font-display text-base font-semibold text-white">
-              Variáveis de Ambiente (<span className="font-mono uppercase">{selectedEnv}</span>)
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Segredos são cifrados com Fernet em repouso e jamais retornam em texto aberto nas
-              listagens.
-            </p>
-          </div>
-          <KeyRound size={16} className="text-blue-400 shrink-0" aria-hidden="true" />
-        </div>
+      {currentEnv && (
+        <EnvVarsSection
+          key={currentEnv.environment}
+          appId={app.id}
+          environment={currentEnv.environment}
+          canEdit={canEditEnvVars(user.role, currentEnv.environment)}
+        />
+      )}
 
-        {/* Add Variable Form */}
-        {canEditThisEnv && (
-          <form
-            onSubmit={handleSaveEnvVar}
-            className="p-5 bg-[#070d1b] border-b border-blue-950/75 space-y-3"
-            noValidate
-          >
-            {envError && (
-              <div role="alert" className="text-xs text-red-400 font-medium">
-                {envError}
-              </div>
-            )}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-              <div className="md:col-span-4">
-                <label htmlFor="env-key" className="block text-xs font-medium text-slate-300 mb-1">
-                  Chave (KEY)
-                </label>
-                <input
-                  id="env-key"
-                  type="text"
-                  value={envKey}
-                  onChange={(e) => setEnvKey(e.target.value.toUpperCase())}
-                  placeholder="PIX_WEBHOOK_SECRET"
-                  className="w-full px-3 py-2 text-xs font-mono input-dark rounded-lg"
-                />
-              </div>
-              <div className="md:col-span-4">
-                <label htmlFor="env-val" className="block text-xs font-medium text-slate-300 mb-1">
-                  Valor
-                </label>
-                <input
-                  id="env-val"
-                  type={envSecret ? 'password' : 'text'}
-                  value={envValue}
-                  onChange={(e) => setEnvValue(e.target.value)}
-                  placeholder={envSecret ? 'Valor secreto cifrado' : 'production'}
-                  className="w-full px-3 py-2 text-xs font-mono input-dark rounded-lg"
-                />
-              </div>
-              <div className="md:col-span-2 flex items-center h-9">
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={envSecret}
-                    onChange={(e) => setEnvSecret(e.target.checked)}
-                    className="rounded border-blue-900 bg-[#060b16] text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Segredo</span>
-                </label>
-              </div>
-              <div className="md:col-span-2">
-                <button
-                  type="submit"
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-[0_6px_18px_-6px_rgba(37,99,235,0.65)] transition-colors whitespace-nowrap"
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  <span>Adicionar</span>
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
-
-        {/* Env Vars Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-blue-950/75 text-[11px] font-medium text-slate-400">
-                <th className="py-2.5 px-5">Chave</th>
-                <th className="py-2.5 px-4">Valor</th>
-                <th className="py-2.5 px-4">Proteção</th>
-                <th className="py-2.5 px-4">Atualizada em</th>
-                <th className="py-2.5 px-5 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-blue-950/50 text-xs">
-              {envVars.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-8 px-5 text-center text-slate-400">
-                    Nenhuma variável cadastrada para o ambiente {selectedEnv}.
-                  </td>
-                </tr>
-              ) : (
-                envVars.map((item) => (
-                  <tr key={item.id} className="hover:bg-blue-950/20">
-                    <td className="py-3 px-5 font-mono font-semibold text-white">{item.key}</td>
-                    <td className="py-3 px-4 font-mono text-slate-300">
-                      {item.isSecret ? '••••••••' : item.value}
-                    </td>
-                    <td className="py-3 px-4 text-slate-300">
-                      {item.isSecret ? (
-                        <span className="inline-flex items-center gap-1 text-blue-300 font-medium">
-                          <Lock size={12} className="text-blue-400" aria-hidden="true" />
-                          Cifrada
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">Pública</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-slate-400">
-                      {item.updatedAt}
-                    </td>
-                    <td className="py-3 px-5 text-right">
-                      {canEditThisEnv ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteEnvVar(item)}
-                          aria-label={`Remover variável ${item.key}`}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-red-400 hover:text-red-300"
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                          <span>Remover</span>
-                        </button>
-                      ) : (
-                        <span className="text-slate-500">Somente leitura</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Modal: Adicionar Ambiente */}
-      {addEnvOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-env-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setAddEnvOpen(false);
+      {dialog === 'add-env' && (
+        <EnvironmentFormModal
+          app={app}
+          available={missingEnvs}
+          servers={servers}
+          onSaved={handleEnvironmentSaved}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'edit-env' && currentEnv && (
+        <EnvironmentFormModal
+          app={app}
+          environment={currentEnv}
+          available={[]}
+          servers={servers}
+          onSaved={handleEnvironmentSaved}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'edit-app' && (
+        <StackFormModal
+          app={app}
+          onSaved={(updated) => {
+            setApp(updated);
+            closeDialog();
           }}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'delete-env' && currentEnv && (
+        <ConfirmDialog
+          title={`Excluir ambiente ${currentEnv.environment}`}
+          confirmLabel="Excluir ambiente"
+          typeToConfirm={currentEnv.environment}
+          forceLabel={FORCE_LABEL}
+          onConfirm={async (force) => {
+            await platformService.deleteEnvironment(app.id, currentEnv.environment, force);
+            closeDialog();
+            setFeedback({
+              type: 'success',
+              text: `Ambiente ${currentEnv.environment} excluído.`,
+            });
+            await load();
+          }}
+          onClose={closeDialog}
         >
-          <div className="w-full max-w-md rounded-xl surface-modal">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-blue-950/80">
-              <h2 id="add-env-title" className="font-display text-base font-semibold text-white">
-                Adicionar Ambiente em {app.name}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setAddEnvOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800/80"
-                aria-label="Fechar novo ambiente"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddEnvironment} className="p-6 space-y-4">
-              {newEnvError && (
-                <div
-                  role="alert"
-                  className="px-3.5 py-2.5 rounded-lg border border-red-500/40 bg-red-950/40 text-xs text-red-200"
-                >
-                  {newEnvError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="new-env-name" className="block text-xs font-medium text-slate-300 mb-1">
-                    Ambiente
-                  </label>
-                  <select
-                    id="new-env-name"
-                    value={newEnvName}
-                    onChange={(e) => setNewEnvName(e.target.value as EnvironmentName)}
-                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
-                  >
-                    {missingEnvs.map((e) => (
-                      <option key={e} value={e}>
-                        {e}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="new-env-branch" className="block text-xs font-medium text-slate-300 mb-1">
-                    Branch
-                  </label>
-                  <input
-                    id="new-env-branch"
-                    type="text"
-                    value={newEnvBranch}
-                    onChange={(e) => setNewEnvBranch(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="new-env-vps" className="block text-xs font-medium text-slate-300 mb-1">
-                  VPS de destino
-                </label>
-                <select
-                  id="new-env-vps"
-                  value={newEnvServerId}
-                  onChange={(e) => setNewEnvServerId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
-                >
-                  {servers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.status})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
-                  <label htmlFor="new-env-domain" className="block text-xs font-medium text-slate-300 mb-1">
-                    Domínio
-                  </label>
-                  <input
-                    id="new-env-domain"
-                    type="text"
-                    value={newEnvDomain}
-                    onChange={(e) => setNewEnvDomain(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="new-env-port" className="block text-xs font-medium text-slate-300 mb-1">
-                    Porta
-                  </label>
-                  <input
-                    id="new-env-port"
-                    type="number"
-                    value={newEnvPort}
-                    onChange={(e) => setNewEnvPort(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono tabular-nums input-dark rounded-lg"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-blue-950/75">
-                <button
-                  type="button"
-                  onClick={() => setAddEnvOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white rounded-lg"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-[0_6px_20px_-6px_rgba(37,99,235,0.65)]"
-                >
-                  Criar ambiente
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          <p>
+            O container deste ambiente sai do ar e as variáveis são apagadas. Esta ação não pode ser
+            desfeita.
+          </p>
+        </ConfirmDialog>
+      )}
+      {dialog === 'delete-app' && (
+        <ConfirmDialog
+          title={`Excluir ${app.name}`}
+          confirmLabel="Excluir aplicação"
+          typeToConfirm={app.name}
+          forceLabel={FORCE_LABEL}
+          onConfirm={async (force) => {
+            await platformService.deleteApp(app.id, force);
+            navigate('/apps', { replace: true });
+          }}
+          onClose={closeDialog}
+        >
+          <p>
+            Todos os ambientes saem do ar, e as variáveis e o histórico de deploys são apagados. O
+            repositório no GitHub não é alterado. Esta ação não pode ser desfeita.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
+  );
+}
+
+interface StackFormModalProps {
+  app: Application;
+  onSaved: (app: Application) => void;
+  onClose: () => void;
+}
+
+function StackFormModal({ app, onSaved, onClose }: StackFormModalProps) {
+  const [stack, setStack] = useState(app.stack);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await platformService.updateApp(app.id, stack.trim()));
+    } catch (err: unknown) {
+      setError(errorMessage(err, 'Não foi possível salvar a aplicação.'));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <FormModal
+      title={`Editar ${app.name}`}
+      submitLabel="Salvar aplicação"
+      busy={busy}
+      error={error}
+      onSubmit={save}
+      onClose={onClose}
+      submitDisabled={!stack.trim()}
+    >
+      <Field
+        label="Stack / runtime"
+        hint="Nome e repositório não mudam: identificam os containers e as imagens já publicadas."
+      >
+        <input
+          type="text"
+          value={stack}
+          onChange={(e) => setStack(e.target.value)}
+          className={inputClass}
+        />
+      </Field>
+    </FormModal>
   );
 }
