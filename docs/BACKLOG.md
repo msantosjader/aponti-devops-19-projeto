@@ -167,7 +167,7 @@
 ## 4. Infraestrutura, IaC & Pipelines (`RNF03`, `RNF04`)
 
 ### TASK-08: Templates Terraform para Bootstrap de VPS Ubuntu 24.04
-- [ ] **Assumir TASK-08**
+- [x] **Assumir TASK-08**
 - **Arquivos alvo:** `infra/terraform/` (`main.tf`, `variables.tf`, `outputs.tf`, `scripts/bootstrap-ubuntu.sh`)
 - **Especificação:**
   - Script/provisioner idempotente para VPS Ubuntu 24.04 LTS instalando: Docker Engine, Docker Compose plugin, Nginx (reverse proxy), UFW (portas 22, 80, 443) e usuário `deploy` pertencente ao grupo `docker`.
