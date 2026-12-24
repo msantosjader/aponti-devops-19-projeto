@@ -2,19 +2,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { platformService } from '../services/platformService';
 import type { AuthUser } from '../types/domain';
 
+function magicTokenFromUrl(): string | null {
+  if (window.location.pathname !== '/auth/verify') return null;
+  return new URLSearchParams(window.location.search).get('token');
+}
+
 export function useAuthSession() {
   const [user, setUser] = useState<AuthUser | null>(() => platformService.getCurrentUser());
   const [refreshKey, setRefreshKey] = useState(0);
-  const [magicToken, setMagicToken] = useState<string | null>(null);
+  const [magicToken, setMagicToken] = useState<string | null>(magicTokenFromUrl);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const token = params.get('token');
-    if (window.location.pathname === '/auth/verify' && token) {
-      setMagicToken(token);
-      return;
-    }
-
+    if (magicTokenFromUrl()) return;
     if (params.get('autostart') === '1' && !platformService.getCurrentUser()) {
       platformService
         .loginQuickProfile('jader@terabits.com.br')

@@ -9,7 +9,7 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ServerMetricsBar } from '../components/ServerMetricsBar';
 import { StatusIndicator } from '../components/StatusIndicator';
 import { TerminalLogViewer } from '../components/TerminalLogViewer';
@@ -60,23 +60,24 @@ export function ServersPage({ user }: ServersPageProps) {
   const [provisionError, setProvisionError] = useState<string | null>(null);
   const [provisioning, setProvisioning] = useState(false);
 
-  const loadServers = async () => {
-    try {
-      const list = await platformService.listServers();
-      setServers(list);
-    } catch (err: unknown) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao listar servidores VPS.',
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loadServers = useCallback(
+    () =>
+      platformService
+        .listServers()
+        .then(setServers)
+        .catch((err: unknown) => {
+          setFeedback({
+            type: 'error',
+            text: err instanceof Error ? err.message : 'Erro ao listar servidores VPS.',
+          });
+        })
+        .finally(() => setLoading(false)),
+    [],
+  );
 
   useEffect(() => {
-    loadServers();
-  }, []);
+    void loadServers();
+  }, [loadServers]);
 
   const handleTestSsh = async (server: VpsServer) => {
     setTestingId(server.id);

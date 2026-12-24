@@ -23,7 +23,8 @@ const RBAC_MATRIX_ROWS = [
 
 export function UsersPage({ user }: UsersPageProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  const isAdmin = canManageUsers(user.role);
+  const [loading, setLoading] = useState(isAdmin);
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -31,13 +32,8 @@ export function UsersPage({ user }: UsersPageProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const isAdmin = canManageUsers(user.role);
-
   useEffect(() => {
-    if (!isAdmin) {
-      setLoading(false);
-      return;
-    }
+    if (!isAdmin) return;
     platformService
       .listManagedUsers()
       .then(setUsers)

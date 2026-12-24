@@ -34,7 +34,7 @@ const QUICK_PROFILES = [
 export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
   const [email, setEmail] = useState('jader@terabits.com.br');
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState(Boolean(initialToken));
   const [magicStep, setMagicStep] = useState<{
     message: string;
     token?: string;
@@ -44,7 +44,6 @@ export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
   useEffect(() => {
     if (!initialToken) return;
     let active = true;
-    setSubmitting(true);
     platformService
       .verifyMagicToken(initialToken)
       .then((user) => {

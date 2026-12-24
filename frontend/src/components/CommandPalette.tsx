@@ -50,8 +50,6 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
-    setQuery('');
-    setActiveIndex(0);
     Promise.all([platformService.listApps(), platformService.listServers()]).then(
       ([appList, srvList]) => {
         setApps(appList);
@@ -131,10 +129,6 @@ export function CommandPalette({
     );
   }, [apps, servers, query, user.role, navigate, onClose, onOpenApiConfig]);
 
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query]);
-
   if (!open) return null;
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -178,7 +172,10 @@ export function CommandPalette({
             ref={inputRef}
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
             onKeyDown={handleKeyDown}
             placeholder="Ir para aplicação, servidor VPS, tela ou ação..."
             aria-label="Pesquisar comandos, aplicações e servidores"

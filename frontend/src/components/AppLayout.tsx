@@ -306,12 +306,14 @@ export function AppLayout({
         </main>
       </div>
 
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        user={user}
-        onOpenApiConfig={() => setApiModalOpen(true)}
-      />
+      {paletteOpen && (
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          user={user}
+          onOpenApiConfig={() => setApiModalOpen(true)}
+        />
+      )}
 
       <ApiConfigModal
         open={apiModalOpen}
