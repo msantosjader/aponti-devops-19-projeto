@@ -34,6 +34,14 @@ class DeployStatus(StrEnum):
     ROLLED_BACK = "rolled_back"
 
 
+class CiStatus(StrEnum):
+    PASSED = "passed"
+    FAILED = "failed"
+    RUNNING = "running"
+    MISSING = "missing"
+    UNKNOWN = "unknown"
+
+
 class HealthStatus(StrEnum):
     HEALTHY = "healthy"
     UNHEALTHY = "unhealthy"

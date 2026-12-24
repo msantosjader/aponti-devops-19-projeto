@@ -32,18 +32,40 @@ SHA_1, SHA_2 = "1" * 40, "2" * 40
 TRICKY = "a$HOME ${X:-y} \"aspas\" 'simples' `id` #fim\nlinha 2 = \\n"
 
 
+def check(name="testes", status="completed", conclusion="success") -> dict:
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
 class FakeRepository:
-    """Último commit da branch no GitHub simulado."""
+    """Último commit da branch no GitHub simulado, com o resultado do CI dele."""
 
     def __init__(self):
         self.sha = SHA_1
         self.failure: httpx.Response | None = None
+        self.checks: list[dict] = [check()]
+        self.statuses: list[dict] = []
+        self.ci_failure: httpx.Response | None = None
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        commit_path = f"/repos/Terabits/portal/commits/{self.sha}"
+        if request.url.path == f"{commit_path}/check-runs":
+            return self.ci_failure or self._page_of_checks(request)
+        if request.url.path == f"{commit_path}/status":
+            return httpx.Response(200, json={"statuses": self.statuses})
         assert request.url.path == "/repos/Terabits/portal/commits/develop"
         return self.failure or httpx.Response(
             200, json={"sha": self.sha, "commit": {"message": "feat: novidade\n\ndetalhes"}}
         )
+
+    def _page_of_checks(self, request: httpx.Request) -> httpx.Response:
+        """Uma verificação por página, para exercitar a paginação."""
+        page = int(request.url.params.get("page", "1"))
+        headers = {}
+        if page < len(self.checks):
+            next_url = request.url.copy_set_param("page", page + 1)
+            headers["Link"] = f'<{next_url}>; rel="next"'
+        body = {"total_count": len(self.checks), "check_runs": self.checks[page - 1 : page]}
+        return httpx.Response(200, headers=headers, json=body)
 
 
 @pytest.fixture
@@ -743,3 +765,161 @@ async def test_server_without_the_site_command_can_still_be_cleaned(
     response = await client.delete(f"/apps/{app_id}/envs/staging", headers=headers["admin"])
 
     assert response.status_code == 204
+
+
+# --- CI antes do deploy ---
+
+RUNNING_CHECK = check("build", status="in_progress", conclusion=None)
+CI_CASES = [
+    ([check(), check("lint", conclusion="skipped")], [], "passed"),
+    ([check(), check("lint", conclusion="failure"), RUNNING_CHECK], [], "failed"),
+    ([check(conclusion="cancelled")], [], "failed"),
+    ([check(), RUNNING_CHECK], [], "running"),
+    ([], [], "missing"),
+    ([check(conclusion="skipped")], [], "missing"),
+    # Serviços antigos de CI usam os "statuses" do commit.
+    ([], [{"context": "jenkins", "state": "success"}], "passed"),
+    ([check()], [{"context": "jenkins", "state": "error"}], "failed"),
+    ([check()], [{"context": "jenkins", "state": "pending"}], "running"),
+]
+
+
+@pytest.mark.parametrize(("checks", "statuses", "expected"), CI_CASES)
+async def test_ci_result_of_the_next_commit(
+    create_app, client, headers, repository, checks, statuses, expected
+):
+    app_id = await create_app(environment="prod")
+    repository.checks, repository.statuses = checks, statuses
+
+    response = await client.get(f"/apps/{app_id}/envs/prod/ci", headers=headers["viewer"])
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["status"], body["commitSha"]) == (expected, SHA_1[:7])
+    assert (body["branch"], body["commitMessage"]) == ("develop", "feat: novidade")
+    assert body["blocksDeploy"] is (expected != "passed")
+
+
+async def test_ci_result_names_what_failed_and_only_blocks_prod(
+    app_id, client, headers, repository
+):
+    repository.checks = [check(), check("lint", conclusion="failure")]
+    repository.statuses = [{"context": "jenkins", "state": "failure"}]
+
+    body = (await client.get(f"/apps/{app_id}/envs/staging/ci", headers=headers["viewer"])).json()
+
+    assert body["failedChecks"] == ["lint", "jenkins"]
+    assert body["blocksDeploy"] is False
+
+
+async def test_ci_that_cannot_be_read_is_unknown(create_app, client, headers, repository):
+    app_id = await create_app(environment="prod")
+    repository.ci_failure = httpx.Response(403)
+
+    body = (await client.get(f"/apps/{app_id}/envs/prod/ci", headers=headers["viewer"])).json()
+
+    assert (body["status"], body["blocksDeploy"]) == ("unknown", True)
+
+
+@pytest.mark.parametrize(
+    ("checks", "ci_failure", "expected"),
+    [
+        ([check(conclusion="failure")], None, "failed"),
+        ([RUNNING_CHECK], None, "running"),
+        ([], None, "missing"),
+        ([], httpx.Response(403), "unknown"),
+    ],
+)
+async def test_staging_deploys_with_a_warning(
+    app_id, deploy, repository, checks, ci_failure, expected
+):
+    repository.checks, repository.ci_failure = checks, ci_failure
+
+    result = await deploy(app_id)
+
+    assert (result["status"], result["ciStatus"]) == ("success", expected)
+    assert result["logs"][0].startswith("Atenção:")
+
+
+async def test_prod_deploys_when_the_ci_passed(create_app, deploy, repository):
+    app_id = await create_app(environment="prod")
+
+    result = await deploy(app_id, environment="prod")
+
+    assert (result["status"], result["ciStatus"]) == ("success", "passed")
+    assert not any("Atenção" in line for line in result["logs"])
+
+
+@pytest.mark.parametrize(
+    ("checks", "ci_failure", "reason"),
+    [
+        ([check("lint", conclusion="failure")], None, "lint"),
+        ([RUNNING_CHECK], None, "andamento"),
+        ([], None, "não tem"),
+        ([], httpx.Response(403), "consultar"),
+    ],
+)
+async def test_prod_is_blocked_without_a_passing_ci(
+    create_app, client, headers, repository, session, vps, checks, ci_failure, reason
+):
+    app_id = await create_app(environment="prod")
+    repository.checks, repository.ci_failure = checks, ci_failure
+
+    response = await client.post(
+        f"/apps/{app_id}/deploy", headers=headers["admin"], json={"environment": "prod"}
+    )
+
+    assert response.status_code == 409
+    assert reason in response.json()["detail"]
+    assert (await session.scalars(select(Deployment))).all() == []
+    assert vps.read("docker-calls") == ""
+
+
+async def test_admin_can_release_prod_with_an_audited_reason(
+    create_app, deploy, repository, session
+):
+    app_id = await create_app(environment="prod")
+    repository.checks = [check(conclusion="failure")]
+
+    result = await deploy(app_id, environment="prod", ciOverrideReason="  Correção urgente  ")
+
+    assert (result["status"], result["ciStatus"]) == ("success", "failed")
+    assert any("Correção urgente" in line for line in result["logs"])
+    log = await session.scalar(select(AuditLog).where(AuditLog.action == "deploy"))
+    assert "Correção urgente" in log.details
+
+
+async def test_reason_is_not_recorded_when_it_was_not_needed(
+    create_app, deploy, repository, session
+):
+    app_id = await create_app(environment="prod")
+
+    await deploy(app_id, environment="prod", ciOverrideReason="Correção urgente")
+
+    log = await session.scalar(select(AuditLog).where(AuditLog.action == "deploy"))
+    assert "Correção urgente" not in log.details
+
+
+@pytest.mark.parametrize("reason", ["", "    ", "abc", "x" * 301, "duas\nlinhas"])
+async def test_release_reason_must_be_meaningful(create_app, client, headers, repository, reason):
+    app_id = await create_app(environment="prod")
+
+    response = await client.post(
+        f"/apps/{app_id}/deploy",
+        headers=headers["admin"],
+        json={"environment": "prod", "ciOverrideReason": reason},
+    )
+
+    assert response.status_code == 422
+
+
+async def test_rollback_does_not_depend_on_the_ci(create_app, deploy, client, headers, repository):
+    app_id = await create_app(environment="prod")
+    first = await deploy(app_id, environment="prod")
+    repository.checks = [check(conclusion="failure")]
+
+    response = await client.post(f"/deployments/{first['id']}/rollback", headers=headers["admin"])
+
+    assert response.status_code == 202
+    result = await read(client, headers, response.json()["id"])
+    assert (result["status"], result["ciStatus"]) == ("rolled_back", None)

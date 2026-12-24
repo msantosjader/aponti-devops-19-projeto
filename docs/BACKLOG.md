@@ -145,7 +145,7 @@
   - VPS em uso por algum ambiente não pode ser excluída.
 
 ### TASK-13: Conferir os testes da aplicação antes e depois do deploy
-- [ ] **Assumir TASK-13**
+- [ ] **Assumir TASK-13** (a parte "Antes" está pronta; falta a "Depois")
 - **Antes:** ler no GitHub o resultado do CI do commit e mostrá-lo no painel. Em `prod`, bloquear se não passou; em `dev` e `staging`, só avisar.
 - **Depois:** verificações cadastradas pelo usuário (ex.: `/login` responde `200`). Se alguma falhar, restaurar a versão anterior.
 - Os testes rodam no GitHub Actions, nunca na plataforma.
