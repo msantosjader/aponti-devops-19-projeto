@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.domain.enums import (
+    CiStatus,
     DeployStatus,
     EnvironmentName,
     HealthStatus,
@@ -261,6 +262,8 @@ class Deployment(Base):
     health_status: Mapped[HealthStatus] = mapped_column(
         _enum(HealthStatus, "health_status"), default=HealthStatus.UNKNOWN
     )
+    # Resultado do CI quando o deploy começou; None em rollbacks, que não o consultam.
+    ci_status: Mapped[CiStatus | None] = mapped_column(_enum(CiStatus, "ci_status"))
     triggered_by: Mapped[str] = mapped_column(String(254))
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, index=True)
     duration_seconds: Mapped[int | None]

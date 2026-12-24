@@ -10,9 +10,15 @@ from app.api.v1.deps import (
     check_environment_permission,
 )
 from app.api.v1.errors import http_errors
-from app.api.v1.schemas import DeploymentLogsResponse, DeploymentResponse, DeployRequest
+from app.api.v1.schemas import (
+    CiResponse,
+    DeploymentLogsResponse,
+    DeploymentResponse,
+    DeployRequest,
+)
+from app.domain.enums import EnvironmentName
 from app.infrastructure.db.session import get_session_factory
-from app.services import deploy_service
+from app.services import app_service, ci_service, deploy_service
 
 router = APIRouter(tags=["Deploys"])
 
@@ -28,14 +34,41 @@ async def deploy(
     background: BackgroundTasks,
     user: DeveloperDep,
 ) -> DeploymentResponse:
-    """Inicia o deploy do último commit da branch. Acompanhe em `/deployments/{id}/logs`."""
+    """Inicia o deploy do último commit da branch. Acompanhe em `/deployments/{id}/logs`.
+
+    Em `prod`, responde 409 se o CI do commit não passou, a não ser que venha um
+    `ciOverrideReason`, que fica na auditoria.
+    """
     check_environment_permission(user, request.environment)
     with http_errors():
         deployment = await deploy_service.start_deploy(
-            session, app_id, request.environment, server_id=request.server_id, actor=user.email
+            session,
+            app_id,
+            request.environment,
+            server_id=request.server_id,
+            ci_override_reason=request.ci_override_reason,
+            actor=user.email,
         )
     background.add_task(deploy_service.execute, session_factory, deployment.id)
     return DeploymentResponse.model_validate(deployment)
+
+
+@router.get("/apps/{app_id}/envs/{environment}/ci")
+async def get_ci(
+    app_id: str, environment: EnvironmentName, session: SessionDep, _user: CurrentUserDep
+) -> CiResponse:
+    """O commit que o próximo deploy publicaria e o resultado do CI dele no GitHub."""
+    with http_errors():
+        app, env = await app_service.get_app_with_environment(session, app_id, environment)
+        commit, ci = await deploy_service.read_next_commit(session, app, env)
+    return CiResponse(
+        branch=env.branch,
+        commit_sha=commit.sha,
+        commit_message=commit.message,
+        status=ci.status,
+        failed_checks=ci.failed_checks,
+        blocks_deploy=ci_service.blocks_deploy(environment, ci.status),
+    )
 
 
 @router.post("/deployments/{deployment_id}/rollback", status_code=status.HTTP_202_ACCEPTED)

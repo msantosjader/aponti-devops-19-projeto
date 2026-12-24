@@ -16,6 +16,7 @@ from pydantic import (
 from pydantic.alias_generators import to_camel
 
 from app.domain.enums import (
+    CiStatus,
     DeployStatus,
     EnvironmentName,
     HealthStatus,
@@ -342,10 +343,28 @@ class EnvVarResponse(CamelModel):
     updated_at: datetime
 
 
+ShortSha = Annotated[str, AfterValidator(lambda sha: sha[:7])]
+OverrideReason = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=5, max_length=300, pattern=r"^[^\r\n]*$"),
+]
+
+
 class DeployRequest(CamelModel):
     environment: EnvironmentName
     # Sem valor, usa a VPS atual do ambiente.
     server_id: str | None = None
+    # Libera a produção quando o CI não passou. Fica na auditoria.
+    ci_override_reason: OverrideReason | None = None
+
+
+class CiResponse(CamelModel):
+    branch: str
+    commit_sha: ShortSha
+    commit_message: str
+    status: CiStatus
+    failed_checks: list[str]
+    blocks_deploy: bool
 
 
 class DeploymentResponse(CamelModel):
@@ -355,10 +374,11 @@ class DeploymentResponse(CamelModel):
     environment: EnvironmentName
     server_name: str
     version_tag: str
-    commit_sha: Annotated[str, AfterValidator(lambda sha: sha[:7])]
+    commit_sha: ShortSha
     commit_message: str
     status: DeployStatus
     health_status: HealthStatus
+    ci_status: CiStatus | None
     triggered_by: str
     started_at: datetime
     duration_seconds: int | None  # None enquanto está em andamento

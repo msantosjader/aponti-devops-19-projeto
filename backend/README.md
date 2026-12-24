@@ -72,6 +72,7 @@ Na primeira conexão, a API grava a identidade do servidor (`hostKeyFingerprint`
 `POST /api/v1/apps/{id}/deploy` com `{"environment": "staging"}` publica o último commit da branch do ambiente. A resposta vem na hora; acompanhe em `GET /api/v1/deployments/{id}/logs`.
 
 - **Imagem:** o pipeline do repositório precisa publicar `ghcr.io/<org>/<repo>:<sha completo do commit>`.
+- **CI:** o deploy lê no GitHub o resultado do CI do commit (GitHub Actions e status de outros serviços). Em `dev` e `staging`, só avisa. Em `prod`, responde `409` se o CI falhou, está em andamento, não existe ou não pôde ser consultado. Um admin pode liberar com `ciOverrideReason`, que fica na auditoria. Consulte antes em `GET /api/v1/apps/{id}/envs/{ambiente}/ci`. Rollbacks não dependem do CI.
 - **VPS:** precisa de Docker com o plugin Compose, `curl` e um usuário SSH com acesso ao Docker.
 - **Health check:** a aplicação tem cerca de 1 minuto para responder `200` no caminho configurado. Senão, a versão anterior é restaurada.
 - **Domínio e HTTPS:** com a versão no ar, a API publica o domínio no Nginx da VPS e emite o certificado. Se falhar (ex.: o DNS ainda não aponta para a VPS), o deploy continua válido e o motivo fica em `domainError`; corrija e faça o deploy de novo. A VPS precisa ter sido preparada por `infra/terraform`.

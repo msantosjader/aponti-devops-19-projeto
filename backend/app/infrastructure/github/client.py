@@ -34,6 +34,14 @@ class Commit:
     message: str  # só a primeira linha
 
 
+@dataclass(frozen=True)
+class Check:
+    """Uma verificação de CI de um commit."""
+
+    name: str
+    conclusion: str | None  # None enquanto está em andamento
+
+
 def build_transport() -> httpx.AsyncBaseTransport | None:
     """Ponto de troca nos testes; None usa a rede."""
     return None
@@ -91,6 +99,21 @@ class GitHubClient:
         body = (await self._get(f"/repos/{repo_full_name}/commits/{branch}")).json()
         return Commit(sha=body["sha"], message=body["commit"]["message"].partition("\n")[0])
 
+    async def list_checks(self, repo_full_name: str, sha: str) -> list[Check]:
+        """Verificações do GitHub Actions e de serviços que usam os "statuses" do commit."""
+        path = f"/repos/{repo_full_name}/commits/{sha}"
+        runs, statuses = await asyncio.gather(
+            self._get_all(f"{path}/check-runs", key="check_runs"),
+            self._get_all(f"{path}/status", key="statuses"),
+        )
+        return [
+            Check(run["name"], run["conclusion"] if run["status"] == "completed" else None)
+            for run in runs
+        ] + [
+            Check(item["context"], None if item["state"] == "pending" else item["state"])
+            for item in statuses
+        ]
+
     async def _with_branches(self, repo: dict[str, Any]) -> Repository:
         branches = await self._get_all(f"/repos/{repo['full_name']}/branches")
         return Repository(
@@ -99,12 +122,15 @@ class GitHubClient:
             branches=[branch["name"] for branch in branches],
         )
 
-    async def _get_all(self, path: str, **params: str) -> list[dict[str, Any]]:
+    async def _get_all(
+        self, path: str, *, key: str | None = None, **params: str
+    ) -> list[dict[str, Any]]:
+        """Junta todas as páginas. `key` é o campo da lista, quando a resposta é um objeto."""
         response = await self._get(path, per_page="100", **params)
-        items = response.json()
+        items = _items(response, key)
         while next_page := response.links.get("next"):
             response = await self._get(next_page["url"])
-            items += response.json()
+            items += _items(response, key)
         return items
 
     async def _get(self, url: str, **params: str) -> httpx.Response:
@@ -123,3 +149,8 @@ class GitHubClient:
                 raise GitHubNotFoundError("Não encontrado no GitHub.")
             case status:
                 raise GitHubError(f"O GitHub respondeu com erro (HTTP {status}).")
+
+
+def _items(response: httpx.Response, key: str | None) -> list[dict[str, Any]]:
+    body = response.json()
+    return body if key is None else body[key]

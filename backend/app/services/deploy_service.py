@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain.enums import DeployStatus, EnvironmentName, HealthStatus
+from app.domain.enums import CiStatus, DeployStatus, EnvironmentName, HealthStatus
 from app.infrastructure.db.models import (
     DOMAIN_ERROR_LENGTH,
     AppEnvironment,
@@ -19,7 +19,7 @@ from app.infrastructure.db.models import (
     ServerPort,
     VpsServer,
 )
-from app.infrastructure.github.client import GitHubClient, GitHubNotFoundError
+from app.infrastructure.github.client import Commit, GitHubClient
 from app.infrastructure.security.crypto import decrypt_secret
 from app.infrastructure.ssh import deployer
 from app.infrastructure.ssh.client import SSHError, SSHResult, run_script
@@ -30,6 +30,7 @@ from app.services.app_service import (
     NotFoundError,
     get_app_with_environment,
 )
+from app.services.ci_service import CiResult, blocks_deploy, read_last_commit
 from app.services.github_service import IntegrationNotConfiguredError, get_integration
 from app.services.server_service import build_target, remember_host_key
 
@@ -95,23 +96,23 @@ async def start_deploy(
     environment: EnvironmentName,
     *,
     server_id: str | None,
+    ci_override_reason: str | None,
     actor: str,
 ) -> Deployment:
-    """Registra o deploy do último commit da branch. `execute` faz o resto."""
+    """Registra o deploy do último commit da branch. `execute` faz o resto.
+
+    Em produção, só segue se o CI passou ou se veio um motivo para liberar mesmo assim.
+    """
     app, env = await get_app_with_environment(session, app_id, environment)
     server = await _get_server(session, server_id or env.server_id)
     if server is None:
         raise InvalidAppError("Servidor não encontrado.")
-    integration = await _require_integration(session)
-    await session.commit()  # não segura a conexão do banco enquanto fala com o GitHub
-
-    async with GitHubClient(decrypt_secret(integration.token_encrypted)) as github:
-        try:
-            commit = await github.get_last_commit(app.repo_full_name, env.branch)
-        except GitHubNotFoundError:
-            raise InvalidAppError(
-                f"A branch {env.branch} não foi encontrada em {app.repo_full_name}."
-            ) from None
+    commit, ci = await read_next_commit(session, app, env)
+    blocked = blocks_deploy(environment, ci.status)
+    if blocked and ci_override_reason is None:
+        raise ConflictError(
+            f"{ci.describe()} Em produção, o deploy só segue sem o CI se for informado um motivo."
+        )
 
     deployment = Deployment(
         app=app,
@@ -122,9 +123,26 @@ async def start_deploy(
         commit_sha=commit.sha,
         commit_message=commit.message,
         status=DeployStatus.RUNNING,
+        ci_status=ci.status,
         triggered_by=actor,
     )
-    return await _register(session, deployment, action="deploy")
+    if ci.status is not CiStatus.PASSED:
+        _log(deployment, f"Atenção: {ci.describe()}")
+    release_note = ""
+    if blocked:
+        release_note = f"Liberado sem o CI por {actor}. Motivo: {ci_override_reason}"
+        _log(deployment, release_note)
+    return await _register(session, deployment, action="deploy", note=release_note)
+
+
+async def read_next_commit(
+    session: AsyncSession, app: Application, env: AppEnvironment
+) -> tuple[Commit, CiResult]:
+    """O commit que um deploy publicaria agora e o resultado do CI dele."""
+    integration = await _require_integration(session)
+    await session.commit()  # não segura a conexão do banco enquanto fala com o GitHub
+    async with GitHubClient(decrypt_secret(integration.token_encrypted)) as github:
+        return await read_last_commit(github, app.repo_full_name, env.branch)
 
 
 async def start_rollback(session: AsyncSession, original: Deployment, *, actor: str) -> Deployment:
@@ -371,7 +389,9 @@ async def _reserve_port(session: AsyncSession, deployment: Deployment, server: V
 # --- Auxiliares ---
 
 
-async def _register(session: AsyncSession, deployment: Deployment, *, action: str) -> Deployment:
+async def _register(
+    session: AsyncSession, deployment: Deployment, *, action: str, note: str = ""
+) -> Deployment:
     app_name, environment = deployment.app.name, deployment.environment
     session.add(deployment)
     session.add(
@@ -380,7 +400,7 @@ async def _register(session: AsyncSession, deployment: Deployment, *, action: st
             action=action,
             target=f"{app_name} ({environment})",
             details=f"{deployment.version_tag} ({deployment.commit_sha[:7]})"
-            f" em {deployment.server_name}",
+            f" em {deployment.server_name}{note and f'. {note}'}",
         )
     )
     try:
