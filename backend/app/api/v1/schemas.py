@@ -301,6 +301,8 @@ class AppEnvironmentResponse(CamelModel):
     health_status: HealthStatus
     current_version: str | None
     last_deploy_at: datetime | None
+    published_domain: str | None
+    domain_error: str | None
 
 
 class ApplicationResponse(CamelModel):
