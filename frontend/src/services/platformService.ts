@@ -3,6 +3,7 @@ import type {
   Application,
   AuditLog,
   AuthUser,
+  CiCheck,
   Deployment,
   EnvVarItem,
   EnvironmentName,
@@ -166,11 +167,18 @@ export const platformService = {
     return response.containerLogs ?? [];
   },
   /** Responde logo, com o deploy `running`; o andamento vem de `getDeployment`. */
-  triggerDeploy: (appId: string, environment: EnvironmentName, serverId: string) =>
+  triggerDeploy: (
+    appId: string,
+    environment: EnvironmentName,
+    serverId: string,
+    ciOverrideReason?: string,
+  ) =>
     apiRequest<Deployment>(`/apps/${appId}/deploy`, {
       method: 'POST',
-      body: { environment, serverId },
+      body: { environment, serverId, ...(ciOverrideReason && { ciOverrideReason }) },
     }),
+  getCi: (appId: string, environment: EnvironmentName) =>
+    apiRequest<CiCheck>(`/apps/${appId}/envs/${environment}/ci`),
   rollbackDeployment: (id: string) =>
     apiRequest<Deployment>(`/deployments/${id}/rollback`, { method: 'POST' }),
 
