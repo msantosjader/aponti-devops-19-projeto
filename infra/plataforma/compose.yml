@@ -1,0 +1,102 @@
+# Plataforma em produção: painel, API e banco em uma VPS. Instruções no README.md.
+name: aponti-plataforma
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-api: &api
+  <<: *common
+  image: aponti-plataforma-api
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  networks: [internal, external]
+  environment:
+    APP_ENV: prod
+    DATABASE_URL: postgresql+asyncpg://aponti:${POSTGRES_PASSWORD:?}@db:5432/aponti
+    FRONTEND_URL: https://${PANEL_DOMAIN:?}
+    JWT_SECRET: ${JWT_SECRET:?}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?}
+    ADMIN_NAME: ${ADMIN_NAME:-Administrador}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:?}
+    SMTP_HOST: ${SMTP_HOST:?}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_FROM: ${SMTP_FROM:?}
+
+services:
+  db:
+    <<: *common
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: aponti
+      POSTGRES_DB: aponti
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: [db:/var/lib/postgresql/data]
+    networks: [internal]
+    healthcheck:
+      # Por TCP: na primeira partida, o socket responde antes de o banco estar pronto.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, aponti]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Atualiza o banco antes de a API subir. Se falhar, a API não sobe.
+  migrate:
+    <<: *api
+    build: ../../backend
+    command: [alembic, upgrade, head]
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *api
+    build: ../../backend
+    # Ao parar, a API termina os deploys em andamento.
+    stop_grace_period: 15m
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=3)
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  web:
+    <<: *common
+    image: aponti-plataforma-web
+    build:
+      context: ../../frontend
+      args: { VITE_API_URL: /api/v1 }
+    cap_drop: [ALL]
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    # Só em 127.0.0.1: quem atende a internet, com HTTPS, é o Nginx da VPS.
+    ports: ["127.0.0.1:${PANEL_PORT:-8088}:8080"]
+    networks: [internal, external]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+networks:
+  internal:
+    internal: true
+  external:
+
+volumes:
+  db:

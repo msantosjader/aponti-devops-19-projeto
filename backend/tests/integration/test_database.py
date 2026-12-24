@@ -1,9 +1,11 @@
+import asyncio
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from alembic import command
-from sqlalchemy import create_engine, func, inspect, select, text
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.domain.enums import DeployStatus, EnvironmentName, UserRole
 from app.infrastructure.db.models import (
@@ -15,6 +17,7 @@ from app.infrastructure.db.models import (
     User,
     VpsServer,
 )
+from tests.integration.conftest import POSTGRES_URL, make_alembic_config
 
 EXPECTED_TABLES = {
     "users",
@@ -31,12 +34,23 @@ EXPECTED_TABLES = {
 }
 
 
-def table_names(db_path) -> set[str]:
-    engine = create_engine(f"sqlite:///{db_path}")
-    try:
-        return set(inspect(engine).get_table_names()) - {"alembic_version"}
-    finally:
-        engine.dispose()
+def run_sync(database_url, function):
+    """Executa `function(connection)` em uma transação, a partir de um teste síncrono."""
+
+    async def run():
+        engine = create_async_engine(database_url)
+        try:
+            async with engine.begin() as connection:
+                return await connection.run_sync(function)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
+def table_names(database_url) -> set[str]:
+    names = run_sync(database_url, lambda connection: inspect(connection).get_table_names())
+    return set(names) - {"alembic_version"}
 
 
 def make_user(email: str = "ana@example.com") -> User:
@@ -71,12 +85,12 @@ def test_migration_creates_full_schema(migrated_db):
     assert table_names(migrated_db) == EXPECTED_TABLES
 
 
-def test_migration_matches_models(migrated_db, alembic_config):
-    command.check(alembic_config)
+def test_migration_matches_models(migrated_db):
+    command.check(make_alembic_config(migrated_db))
 
 
-def test_migration_can_be_reverted(migrated_db, alembic_config):
-    command.downgrade(alembic_config, "base")
+def test_migration_can_be_reverted(migrated_db):
+    command.downgrade(make_alembic_config(migrated_db), "base")
 
     assert table_names(migrated_db) == set()
 
@@ -186,30 +200,51 @@ async def test_server_in_use_cannot_be_deleted(session):
         await session.commit()
 
 
-def test_upgrade_keeps_existing_users_and_their_links(alembic_config, db_path):
+def test_upgrade_keeps_existing_users_and_their_links(empty_db):
     """No SQLite, alterar `users` recria a tabela: os links ligados a ela não podem sumir."""
-    command.upgrade(alembic_config, "0001")
-    engine = create_engine(f"sqlite:///{db_path}")
-    now = "2026-01-01 00:00:00"
-    with engine.begin() as connection:
+    config = make_alembic_config(empty_db)
+    command.upgrade(config, "0001")
+
+    def insert(connection):
         connection.execute(
             text(
                 "INSERT INTO users (id, name, email, role, active, created_at)"
-                " VALUES ('u1', 'Ana', 'ana@example.com', 'admin', 1, :now)"
-            ),
-            {"now": now},
+                " VALUES ('u1', 'Ana', 'ana@example.com', 'admin', true, '2026-01-01 00:00:00')"
+            )
         )
         connection.execute(
             text(
                 "INSERT INTO magic_link_tokens (id, user_id, token_hash, expires_at, created_at)"
-                " VALUES ('t1', 'u1', 'hash', :now, :now)"
-            ),
-            {"now": now},
+                " VALUES ('t1', 'u1', 'hash', '2026-01-01 00:00:00', '2026-01-01 00:00:00')"
+            )
         )
 
-    command.upgrade(alembic_config, "head")
+    def count(connection):
+        return [
+            connection.scalar(text("SELECT count(*) FROM users")),
+            connection.scalar(text("SELECT count(*) FROM magic_link_tokens")),
+        ]
 
-    with engine.connect() as connection:
-        assert connection.scalar(text("SELECT count(*) FROM users")) == 1
-        assert connection.scalar(text("SELECT count(*) FROM magic_link_tokens")) == 1
-    engine.dispose()
+    run_sync(empty_db, insert)
+    command.upgrade(config, "head")
+
+    assert run_sync(empty_db, count) == [1, 1]
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="só o PostgreSQL derruba conexões ao reiniciar")
+async def test_recovers_after_the_database_drops_the_connections(session_factory, migrated_db):
+    async with session_factory() as session:
+        await session.execute(text("SELECT 1"))  # a conexão volta aberta para o pool
+
+    other = create_async_engine(migrated_db)
+    async with other.connect() as connection:
+        await connection.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                " WHERE datname = current_database() AND pid <> pg_backend_pid()"
+            )
+        )
+    await other.dispose()
+
+    async with session_factory() as session:
+        assert await session.scalar(text("SELECT 1")) == 1

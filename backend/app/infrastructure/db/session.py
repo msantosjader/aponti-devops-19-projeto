@@ -12,7 +12,8 @@ from app.core.config import settings
 
 
 def build_engine(database_url: str) -> AsyncEngine:
-    engine = create_async_engine(database_url)
+    # Sem o pre_ping, as primeiras requisições depois de o PostgreSQL reiniciar falhariam.
+    engine = create_async_engine(database_url, pool_pre_ping=True)
     if engine.dialect.name == "sqlite":
         # O SQLite só respeita chaves estrangeiras se isto for ligado em cada conexão.
         @event.listens_for(engine.sync_engine, "connect")
