@@ -1,0 +1,8 @@
+# Só entra na imagem o que a API usa; bancos locais, chaves e .env ficam de fora.
+*
+!app
+!alembic
+!alembic.ini
+!pyproject.toml
+!uv.lock
+**/__pycache__

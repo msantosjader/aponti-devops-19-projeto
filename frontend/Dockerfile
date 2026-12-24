@@ -6,6 +6,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+# O Vite grava este endereço no build. Sem valor, vale o padrão do código.
+ARG VITE_API_URL
 RUN npm run build
 
 # --- Estágio 2: Runtime (nginx non-root) ---

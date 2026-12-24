@@ -1,0 +1,39 @@
+name: Plataforma CI (produção)
+
+on:
+  push:
+    branches: [main, staging, develop, 'develop/**']
+    paths: &paths
+      - 'infra/plataforma/**'
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/plataforma-ci.yml'
+  pull_request:
+    paths: *paths
+
+# Menor privilégio: o job só precisa ler o código.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plataforma:
+    name: Partida, backup e restauração
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # O ShellCheck já vem instalado no runner.
+      - name: ShellCheck
+        run: shellcheck -x -P infra/plataforma infra/plataforma/*.sh
+
+      - name: Subir e testar a plataforma
+        if: ${{ !cancelled() }}
+        run: infra/plataforma/testar.sh

@@ -10,7 +10,7 @@ API da plataforma de deploy: autenticação, integração com GitHub/GHCR, cadas
 - **Gerenciador:** `uv`
 - **Qualidade:** Ruff (lint e formatação), Bandit (SAST) e pip-audit (SCA)
 - **Testes:** Pytest
-- **Container:** Docker (previsto: Python slim, non-root)
+- **Container:** Docker (Python slim, non-root)
 
 ## 🚀 Setup Local Rápido
 
@@ -101,3 +101,15 @@ uv run ruff format --check .
 uv run pytest tests/ -v
 uv run bandit -c pyproject.toml -r app
 ```
+
+Os testes usam SQLite. Para rodá-los também em PostgreSQL, como no CI:
+
+```bash
+docker run -d --rm --name aponti-pg -e POSTGRES_PASSWORD=teste -p 127.0.0.1:55432:5432 postgres:17-alpine
+TEST_POSTGRES_URL=postgresql+asyncpg://postgres:teste@127.0.0.1:55432/postgres uv run pytest tests/integration
+docker stop aponti-pg
+```
+
+## 🏭 Produção
+
+Dockerfile, Compose, HTTPS e backup: veja [`infra/plataforma`](../infra/plataforma/README.md).
