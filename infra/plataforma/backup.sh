@@ -10,7 +10,7 @@ umask 077
 dir=$(setting BACKUP_DIR /var/backups/aponti)
 days=$(setting BACKUP_DAYS 14)
 [[ $days =~ ^[1-9][0-9]*$ ]] || fail "BACKUP_DAYS precisa ser um número de dias, a partir de 1."
-[ -d "$dir" ] && [ -w "$dir" ] || fail "A pasta $dir não existe ou não aceita gravação."
+[[ -d $dir && -w $dir ]] || fail "A pasta $dir não existe ou não aceita gravação."
 
 file="$dir/aponti-$(date -u +%Y%m%d-%H%M%S)-chave-$(key_id).dump"
 trap 'rm -f "$file.parcial"' EXIT
