@@ -1,6 +1,6 @@
 # Preparar uma VPS
 
-Prepara uma VPS **Ubuntu 24.04 que já existe**, em qualquer provedor, para receber deploys da plataforma. Instala Docker, Docker Compose e Nginx, configura o firewall (UFW) e cria o usuário `deploy`. Não cria servidores nem gera custos.
+Prepara uma VPS **Ubuntu 24.04 que já existe**, em qualquer provedor, para receber deploys da plataforma. Instala Docker, Docker Compose, Nginx e Certbot, configura o firewall (UFW) e cria o usuário `deploy`. Não cria servidores nem gera custos.
 
 ## Antes de começar
 
@@ -41,4 +41,5 @@ Prepara uma VPS **Ubuntu 24.04 que já existe**, em qualquer provedor, para rece
 - **Usuário `deploy`:** quem está no grupo `docker` tem, na prática, poder de administrador na VPS. Guarde a chave privada com esse cuidado.
 - **Portas de containers:** o Docker ignora o UFW em portas publicadas para fora. A plataforma só publica em `127.0.0.1`; faça o mesmo se subir containers manualmente.
 - **Acesso por rede privada `172.17.x.x`:** o Docker usa essa faixa por padrão, e a conexão cai quando ele é instalado. Nesse caso, defina antes outra faixa (`bip`) em `/etc/docker/daemon.json`.
-- **Domínio e HTTPS** ainda não são configurados. O Nginx fica com a página padrão.
+- **Domínio e HTTPS:** a plataforma publica o domínio a cada deploy, com certificado do Let's Encrypt renovado automaticamente. Antes, crie no seu DNS um registro `A` apontando para a VPS (e `AAAA`, só se ela tiver IPv6) e libere as portas 80 e 443 no provedor. Usar a plataforma implica aceitar os [termos do Let's Encrypt](https://letsencrypt.org/repository/).
+- **VPS preparada antes desta versão:** rode `terraform apply` de novo para instalar o comando `aponti-site`, que publica os domínios.

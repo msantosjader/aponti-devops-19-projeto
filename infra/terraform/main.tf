@@ -12,7 +12,9 @@ resource "terraform_data" "bootstrap" {
     ssh_port          = var.ssh_port
     deploy_user       = var.deploy_user
     deploy_public_key = trimspace(var.deploy_public_key)
+    acme_email        = var.acme_email
     script_sha256     = filesha256("${path.module}/scripts/bootstrap-ubuntu.sh")
+    site_sha256       = filesha256("${path.module}/scripts/aponti-site.sh")
   }
 
   connection {
@@ -32,12 +34,17 @@ resource "terraform_data" "bootstrap" {
     destination = "aponti-bootstrap.sh"
   }
 
+  provisioner "file" {
+    source      = "${path.module}/scripts/aponti-site.sh"
+    destination = "aponti-site.sh"
+  }
+
   provisioner "remote-exec" {
     inline = [
       "set -e",
-      "trap 'rm -f \"$HOME/aponti-bootstrap.sh\"' EXIT",
+      "trap 'rm -f \"$HOME/aponti-bootstrap.sh\" \"$HOME/aponti-site.sh\"' EXIT",
       "if [ \"$(id -u)\" -eq 0 ]; then sudo=; else sudo='sudo -n'; fi",
-      "$sudo env DEPLOY_USER='${var.deploy_user}' DEPLOY_PUBLIC_KEY='${trimspace(var.deploy_public_key)}' SSH_PORT='${var.ssh_port}' bash \"$HOME/aponti-bootstrap.sh\"",
+      "$sudo env DEPLOY_USER='${var.deploy_user}' DEPLOY_PUBLIC_KEY='${trimspace(var.deploy_public_key)}' SSH_PORT='${var.ssh_port}' ACME_EMAIL='${var.acme_email}' SITE_SCRIPT=\"$HOME/aponti-site.sh\" bash \"$HOME/aponti-bootstrap.sh\"",
     ]
   }
 }

@@ -20,6 +20,10 @@ CONTAINER_LOG_LINES = 100
 
 FIRST_PORT, LAST_PORT = 20000, 29999
 
+# Instalado pelo bootstrap (infra/terraform); mexe no Nginx e nos certificados como root.
+SITE_COMMAND = "/usr/local/sbin/aponti-site"
+SITE_ERROR_PREFIX = "ERRO: "
+
 
 class NoFreePortError(Exception):
     pass
@@ -183,9 +187,29 @@ def parse_switch(output: str) -> tuple[list[str], SwitchResult | None]:
         return lines, None
 
 
+def publish_site_script(release: Release) -> str:
+    """Aponta o domínio, com HTTPS, para a porta da aplicação. Pode ser repetido sem erro."""
+    return _script(f"""  if [ ! -x {SITE_COMMAND} ]; then
+    echo "{SITE_ERROR_PREFIX}Esta VPS ainda não publica domínios. Execute o bootstrap de novo."
+    return 1
+  fi
+  sudo -n {SITE_COMMAND} publish {quote(release.project)} \\
+    {quote(release.domain)} {release.host_port}""")
+
+
+def parse_site_error(output: str) -> str:
+    for line in reversed(output.splitlines()):
+        if line.startswith(SITE_ERROR_PREFIX):
+            return line.removeprefix(SITE_ERROR_PREFIX)
+    return "Não foi possível publicar o domínio. Veja os logs do deploy."
+
+
 def remove_script(project: str) -> str:
-    """Remove o container e os arquivos do ambiente. Pode ser repetido sem erro."""
-    return _script(f"""  cd "$HOME/.aponti/{project}" 2>/dev/null || return 0
+    """Remove o domínio, o container e os arquivos do ambiente. Pode ser repetido sem erro."""
+    return _script(f"""  if [ -x {SITE_COMMAND} ]; then
+    sudo -n {SITE_COMMAND} remove {quote(project)} || return 1
+  fi
+  cd "$HOME/.aponti/{project}" 2>/dev/null || return 0
   for file in compose.next.yaml compose.yaml; do
     [ -f "$file" ] || continue
     docker compose -p {quote(project)} -f "$file" down --remove-orphans || return 1

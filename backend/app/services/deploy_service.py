@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain.enums import DeployStatus, EnvironmentName, HealthStatus
 from app.infrastructure.db.models import (
+    DOMAIN_ERROR_LENGTH,
     AppEnvironment,
     Application,
     AuditLog,
@@ -245,6 +246,7 @@ async def _publish(
     )
     _log(deployment, f"Subindo {deployment.version_tag} na porta interna {release.host_port}.")
     await _switch(session, deployment, env, server, release, secrets)
+    await _publish_domain(session, deployment, env, server, release)
 
 
 async def _switch(
@@ -284,6 +286,35 @@ async def _switch(
     env.health_status = HealthStatus.HEALTHY
     env.current_version = f"{deployment.version_tag} ({deployment.commit_sha[:7]})"
     env.last_deploy_at = datetime.now(UTC)
+
+
+async def _publish_domain(
+    session: AsyncSession,
+    deployment: Deployment,
+    env: AppEnvironment,
+    server: VpsServer,
+    release: deployer.Release,
+) -> None:
+    """Publica o domínio com HTTPS. A versão já está no ar: se falhar, o deploy não falha."""
+    _log(deployment, f"Publicando https://{release.domain}.")
+    try:
+        published = await run_on_server(session, server, deployer.publish_site_script(release))
+    except SSHError as exc:
+        error = str(exc)
+    else:
+        _log(deployment, *published.output.splitlines())
+        error = None if published.succeeded else deployer.parse_site_error(published.output)
+
+    if error is None:
+        env.published_domain = release.domain
+        env.domain_error = None
+        return
+    env.domain_error = error[:DOMAIN_ERROR_LENGTH]
+    _log(
+        deployment,
+        f"A aplicação está no ar, mas o domínio não foi publicado: {error}"
+        " Corrija e faça o deploy de novo.",
+    )
 
 
 async def run_on_server(session: AsyncSession, server: VpsServer, script: str) -> SSHResult:

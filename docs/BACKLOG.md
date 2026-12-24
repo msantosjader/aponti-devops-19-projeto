@@ -159,7 +159,7 @@
 - **Especificação:** conferir periodicamente a saúde das aplicações no ar e avisar por e-mail quando uma cair ou voltar, sem repetir o mesmo alerta.
 
 ### TASK-07B: Domínio e HTTPS (depende da TASK-07 e da TASK-08)
-- [ ] **Assumir TASK-07B**
+- [x] **Assumir TASK-07B**
 - **Especificação:** publicar o domínio de cada ambiente no Nginx da VPS, apontando para a porta reservada, com certificado HTTPS renovado automaticamente. Sem ela, a aplicação roda e passa no health check, mas não abre pelo domínio.
 
 ---

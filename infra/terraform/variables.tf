@@ -63,3 +63,14 @@ variable "deploy_public_key" {
     error_message = "Informe o conteúdo do arquivo .pub, em uma linha. Nunca a chave privada."
   }
 }
+
+variable "acme_email" {
+  description = "E-mail da conta no Let's Encrypt, que emite os certificados. Opcional."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+)?$", var.acme_email))
+    error_message = "Informe um e-mail válido ou deixe vazio."
+  }
+}

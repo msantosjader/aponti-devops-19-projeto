@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prepara uma VPS Ubuntu 24.04 para receber deploys da plataforma.
 # Pode ser executado de novo sem efeito colateral. Normalmente quem chama é o Terraform:
-#   DEPLOY_USER=deploy DEPLOY_PUBLIC_KEY='ssh-ed25519 ...' SSH_PORT=22 bash bootstrap-ubuntu.sh
+#   DEPLOY_USER=deploy DEPLOY_PUBLIC_KEY='ssh-ed25519 ...' SSH_PORT=22 \
+#     SITE_SCRIPT=aponti-site.sh ACME_EMAIL= bash bootstrap-ubuntu.sh
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
@@ -23,17 +24,17 @@ check_system() {
   local package
   for package in docker.io podman-docker; do
     # Trocar o Docker de um servidor em uso derrubaria os containers dele.
-    if dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
+    if [ "$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null)" = installed ]; then
       fail "O pacote $package conflita com o Docker oficial. Remova-o antes de continuar."
     fi
   done
 }
 
 install_packages() {
-  log "Instalando Nginx, UFW e utilitários"
+  log "Instalando Nginx, Certbot, UFW e utilitários"
   apt_get update
   # update-notifier-common informa as atualizações pendentes que a plataforma mostra.
-  apt_get install -y ca-certificates curl nginx ufw update-notifier-common
+  apt_get install -y ca-certificates certbot curl nginx sudo ufw update-notifier-common
 
   log "Instalando Docker Engine e Compose"
   install -m 0755 -d /etc/apt/keyrings
@@ -71,6 +72,33 @@ create_deploy_user() {
   chmod 0600 "$keys"
 }
 
+configure_sites() {
+  log "Preparando a publicação de domínios com HTTPS"
+  install -m 0755 -o root -g root "$SITE_SCRIPT" /usr/local/sbin/aponti-site
+  install -d -m 0755 /etc/aponti /var/www/aponti-acme
+  printf '%s' "$ACME_EMAIL" >/etc/aponti/acme-email
+
+  # O domínio mais longo permitido (253) não cabe no tamanho padrão do Nginx.
+  cat >/etc/nginx/conf.d/aponti.conf <<'EOF'
+server_names_hash_bucket_size 512;
+map $http_upgrade $aponti_connection {
+    default upgrade;
+    '' close;
+}
+EOF
+  nginx -t
+  systemctl reload nginx
+  # Renova os certificados duas vezes por dia, quando estão perto de vencer.
+  systemctl enable --now certbot.timer
+
+  # O usuário de deploy só ganha este comando, que confere os próprios argumentos.
+  local rule=/etc/sudoers.d/aponti-site
+  printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/aponti-site\n' "$DEPLOY_USER" >"$rule.tmp"
+  chmod 0440 "$rule.tmp"
+  visudo -cqf "$rule.tmp" || fail "Regra do sudo inválida."
+  mv "$rule.tmp" "$rule"
+}
+
 configure_firewall() {
   log "Configurando o firewall"
   local port
@@ -87,10 +115,12 @@ configure_firewall() {
 
 # Em função, para o bash ler o arquivo inteiro antes de executar.
 main() {
-  : "${DEPLOY_USER:?}" "${DEPLOY_PUBLIC_KEY:?}" "${SSH_PORT:?}"
+  : "${DEPLOY_USER:?}" "${DEPLOY_PUBLIC_KEY:?}" "${SSH_PORT:?}" "${SITE_SCRIPT:?}"
+  : "${ACME_EMAIL=}"
   check_system
   install_packages
   create_deploy_user
+  configure_sites
   configure_firewall
   log "Servidor pronto"
   docker --version

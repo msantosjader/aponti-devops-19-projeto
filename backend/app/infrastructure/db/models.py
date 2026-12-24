@@ -171,6 +171,9 @@ class Application(Base):
     )
 
 
+DOMAIN_ERROR_LENGTH = 500
+
+
 class AppEnvironment(Base):
     __tablename__ = "app_environments"
     __table_args__ = (UniqueConstraint("app_id", "environment"),)
@@ -191,6 +194,10 @@ class AppEnvironment(Base):
     )
     current_version: Mapped[str | None] = mapped_column(String(128))
     last_deploy_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Domínio que está no Nginx; difere de `domain` até o próximo deploy depois de uma edição.
+    published_domain: Mapped[str | None] = mapped_column(String(253))
+    # Por que a última publicação do domínio falhou; None se deu certo.
+    domain_error: Mapped[str | None] = mapped_column(String(DOMAIN_ERROR_LENGTH))
 
     server: Mapped[VpsServer] = relationship()
 
