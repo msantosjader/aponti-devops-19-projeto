@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  ExternalLink,
   GitBranch,
   Pencil,
   Play,
@@ -30,6 +31,7 @@ import type {
   EnvironmentName,
   VpsServer,
 } from '../types/domain';
+import { getDomainNotice } from '../utils/domainStatus';
 import { getServerIndicator } from '../utils/filters';
 import { formatDateTime, formatDuration } from '../utils/format';
 import {
@@ -212,6 +214,7 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
   const currentEnv =
     app.environments.find((e) => e.environment === preferredEnv) ?? app.environments[0];
   const selectedEnv = currentEnv?.environment ?? preferredEnv;
+  const domainNotice = currentEnv ? getDomainNotice(currentEnv) : null;
   const targetServerId = chosenServerId || currentEnv?.serverId || '';
   const selectedServer = servers.find((s) => s.id === targetServerId);
   const envDeployments = deployments.filter((d) => d.environment === selectedEnv);
@@ -376,6 +379,17 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
                     <Copy size={11} />
                   )}
                 </button>
+                {currentEnv.publishedDomain && (
+                  <a
+                    href={`https://${currentEnv.publishedDomain}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-blue-300 hover:text-blue-200 transition-colors"
+                  >
+                    Abrir
+                    <ExternalLink size={11} aria-hidden="true" />
+                  </a>
+                )}
                 <span className="text-slate-400">porta {currentEnv.port}</span>
                 <span className="text-slate-400">health {currentEnv.healthPath}</span>
                 <span className="text-slate-400">branch {currentEnv.branch}</span>
@@ -390,6 +404,15 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
                   {formatDateTime(currentEnv.lastDeployAt, 'nunca')}
                 </span>
               </div>
+              {domainNotice && (
+                <p
+                  className={`text-xs break-words ${
+                    domainNotice.type === 'error' ? 'text-red-300' : 'text-slate-400'
+                  }`}
+                >
+                  {domainNotice.text}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">

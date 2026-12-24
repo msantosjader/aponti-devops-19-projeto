@@ -110,6 +110,9 @@ export interface AppEnvironment {
   healthStatus: HealthStatus;
   currentVersion: string | null;
   lastDeployAt: string | null;
+  /** Domínio no ar com HTTPS; difere de `domain` até o próximo deploy. */
+  publishedDomain: string | null;
+  domainError: string | null;
 }
 
 export interface Application {
