@@ -83,7 +83,7 @@
 ## 3. Backend — Múltiplas VPS, Apps & Motor de Deploy (`RF03`–`RF08`)
 
 ### TASK-05: Cadastro de Múltiplas VPS e Telemetria estilo Netdata via SSH (`RF03`)
-- [ ] **Assumir TASK-05**
+- [x] **Assumir TASK-05**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/servers.py`
   - `backend/app/infrastructure/ssh/client.py`
@@ -98,7 +98,8 @@
     - Uptime & Boot: `uptime -p` e `uptime -s`
     - Atualizações (Ubuntu): `/usr/lib/update-notifier/apt-check 2>&1` (formato `total;security`)
     - Reboot pendente: `test -f /var/run/reboot-required && echo 1 || echo 0`
-  - Atualiza `status` (`online` ou `offline`), `last_checked_at` e grava `AuditLog(action="server_test")`.
+  - Identidade do servidor: a chave de host é gravada na primeira conexão e exigida nas seguintes. `DELETE /api/v1/servers/{id}/host-key` (`admin`) aceita uma nova, para VPS reinstalada.
+  - Atualiza `status` (`online` ou `offline`), `last_error`, `last_checked_at` e grava `AuditLog(action="server_test")`.
 - **Critério de aceite:** Testes unitários de parsing das saídas Linux e teste de integração com mock de `asyncssh` cobrindo VPS online e VPS inacessível (timeout/erro SSH → `status="offline"`).
 
 ### TASK-06: CRUD de Aplicações, Ambientes e Variáveis de Ambiente (`RF04`, `RF05`)

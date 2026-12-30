@@ -61,6 +61,12 @@ Cada usuário recebe no máximo 3 links a cada 15 minutos. Acima disso, a API re
 
 O admin cadastra a organização (ou conta pessoal) e o token em `PUT /api/v1/integrations/github`. Use um token **clássico** com os escopos `repo` e `read:packages`: o GHCR não aceita os fine-grained. Prefira a conta de um usuário só para isso, porque o escopo `repo` dá acesso a todos os repositórios dela.
 
+## 🖥️ Servidores (VPS)
+
+Cadastre em `POST /api/v1/servers` um usuário com acesso ao Docker e uma chave SSH **sem senha**, de preferência criada só para a plataforma. `POST /api/v1/servers/{id}/test` conecta e coleta a telemetria; se falhar, o motivo vem em `lastError`.
+
+Na primeira conexão, a API grava a identidade do servidor (`hostKeyFingerprint`). Se ela mudar, a conexão é recusada. Confira a impressão digital com `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` na VPS.
+
 ## 🗄️ Migrations
 
 Depois de alterar `app/infrastructure/db/models.py`, gere a migration e revise o arquivo antes do commit:

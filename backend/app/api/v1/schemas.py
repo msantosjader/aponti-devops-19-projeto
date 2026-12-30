@@ -4,10 +4,18 @@ import re
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, SecretStr, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    StringConstraints,
+)
 from pydantic.alias_generators import to_camel
 
-from app.domain.enums import IntegrationStatus, UserRole
+from app.domain.enums import IntegrationStatus, ServerProvider, ServerStatus, UserRole
 
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -145,3 +153,46 @@ class GitHubRepoResponse(CamelModel):
     default_branch: str
     branches: list[str]
     suggested_image: str
+
+
+class ServerCreate(CamelModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    # Nome DNS, IPv4 ou IPv6.
+    host: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, pattern=r"^[A-Za-z0-9:][A-Za-z0-9.:-]*$", max_length=255
+        ),
+    ]
+    ssh_port: Annotated[int, Field(ge=1, le=65535)] = 22
+    ssh_user: Annotated[str, StringConstraints(pattern=r"^[a-z_][a-z0-9_-]{0,31}$")]
+    provider: ServerProvider = ServerProvider.VPS_PROPRIA
+    ssh_private_key: Annotated[SecretStr, Field(max_length=20_000)]
+
+
+class ServerResponse(CamelModel):
+    """A telemetria é `null` até o primeiro teste ou quando o servidor não a informa."""
+
+    id: str
+    name: str
+    host: str
+    ssh_port: int
+    ssh_user: str
+    provider: ServerProvider
+    status: ServerStatus
+    host_key_fingerprint: str | None
+    last_error: str | None
+    last_checked_at: datetime | None
+    os: str | None
+    docker_version: str | None
+    compose_version: str | None
+    cpu_usage_percent: float | None
+    ram_used_gb: float | None
+    ram_total_gb: float | None
+    disk_used_gb: float | None
+    disk_total_gb: float | None
+    uptime: str | None
+    last_boot_at: datetime | None
+    pending_updates: int | None
+    security_updates: int | None
+    reboot_required: bool | None
