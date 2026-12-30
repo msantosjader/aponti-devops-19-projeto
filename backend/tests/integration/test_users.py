@@ -40,7 +40,9 @@ async def test_admin_creates_user(client, admin, admin_headers, session):
     assert body == {
         "name": "Bia",
         "email": "bia@example.com",
+        "phone": None,
         "role": "developer",
+        "jobTitle": None,
         "active": True,
         "lastLoginAt": None,
     }
@@ -110,3 +112,93 @@ async def test_admin_cannot_lock_themselves_out(client, admin, admin_headers, ch
 
     assert response.status_code == 409
     assert (await client.get("/users", headers=admin_headers)).status_code == 200
+
+
+async def create_job_title(client, headers, name="Suporte") -> str:
+    response = await client.post("/job-titles", headers=headers, json={"name": name})
+    return response.json()["id"]
+
+
+async def test_new_user_gets_the_most_restricted_role_by_default(client, admin_headers):
+    response = await client.post(
+        "/users", headers=admin_headers, json={"name": "Bia", "email": "bia@example.com"}
+    )
+
+    assert response.json()["role"] == "viewer"
+
+
+async def test_user_is_created_with_phone_and_job_title(client, admin_headers):
+    title_id = await create_job_title(client, admin_headers)
+
+    response = await client.post(
+        "/users",
+        headers=admin_headers,
+        json=NEW_USER | {"phone": "(81) 99999-0000", "jobTitleId": title_id},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["phone"] == "81999990000"
+    assert response.json()["jobTitle"] == {"id": title_id, "name": "Suporte"}
+    listed = (await client.get("/users", headers=admin_headers)).json()
+    assert response.json() in listed
+
+
+@pytest.mark.parametrize("phone", ["123", "telefone", "+55 81 99999-0000 ramal 2", "9" * 16])
+async def test_invalid_phone_is_rejected(client, admin_headers, phone):
+    response = await client.post("/users", headers=admin_headers, json=NEW_USER | {"phone": phone})
+
+    assert response.status_code == 422
+
+
+async def test_international_phone_keeps_country_code(client, admin_headers):
+    response = await client.post(
+        "/users", headers=admin_headers, json=NEW_USER | {"phone": "+55 (81) 99999-0000"}
+    )
+
+    assert response.json()["phone"] == "+5581999990000"
+
+
+async def test_unknown_job_title_is_rejected(client, add_user, admin_headers):
+    user = await add_user()
+
+    created = await client.post(
+        "/users", headers=admin_headers, json=NEW_USER | {"jobTitleId": "nao-existe"}
+    )
+    updated = await client.patch(
+        f"/users/{user.id}", headers=admin_headers, json={"jobTitleId": "nao-existe"}
+    )
+
+    assert (created.status_code, updated.status_code) == (422, 422)
+
+
+async def test_admin_edits_profile_and_removes_job_title(client, add_user, admin_headers):
+    user = await add_user()
+    url = f"/users/{user.id}"
+    title_id = await create_job_title(client, admin_headers)
+    profile = {"name": "Bia Lima", "phone": "8133330000", "jobTitleId": title_id}
+
+    edited = (await client.patch(url, headers=admin_headers, json=profile)).json()
+    cleared = (
+        await client.patch(url, headers=admin_headers, json={"phone": None, "jobTitleId": None})
+    ).json()
+
+    assert (edited["name"], edited["phone"]) == ("Bia Lima", "8133330000")
+    assert edited["jobTitle"]["id"] == title_id
+    assert cleared == edited | {"phone": None, "jobTitle": None}
+
+
+async def test_admin_can_edit_own_profile(client, admin, admin_headers):
+    response = await client.patch(
+        f"/users/{admin.id}", headers=admin_headers, json={"name": "Novo Nome"}
+    )
+
+    assert (response.status_code, response.json()["name"]) == (200, "Novo Nome")
+
+
+@pytest.mark.parametrize("field", ["name", "role", "active"])
+async def test_required_fields_cannot_be_cleared(client, add_user, admin_headers, field):
+    user = await add_user()
+
+    response = await client.patch(f"/users/{user.id}", headers=admin_headers, json={field: None})
+
+    assert response.status_code == 422

@@ -49,3 +49,6 @@ def require_role(*roles: UserRole) -> Callable[[User], Awaitable[User]]:
         return user
 
     return check_role
+
+
+AdminDep = Annotated[User, Depends(require_role(UserRole.ADMIN))]

@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from alembic import command
-from sqlalchemy import create_engine, func, inspect, select
+from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.domain.enums import DeployStatus, EnvironmentName, UserRole
@@ -18,6 +18,7 @@ from app.infrastructure.db.models import (
 
 EXPECTED_TABLES = {
     "users",
+    "job_titles",
     "magic_link_tokens",
     "github_integrations",
     "vps_servers",
@@ -182,3 +183,32 @@ async def test_server_in_use_cannot_be_deleted(session):
 
     with pytest.raises(IntegrityError):
         await session.commit()
+
+
+def test_upgrade_keeps_existing_users_and_their_links(alembic_config, db_path):
+    """No SQLite, alterar `users` recria a tabela: os links ligados a ela não podem sumir."""
+    command.upgrade(alembic_config, "0001")
+    engine = create_engine(f"sqlite:///{db_path}")
+    now = "2026-01-01 00:00:00"
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO users (id, name, email, role, active, created_at)"
+                " VALUES ('u1', 'Ana', 'ana@example.com', 'admin', 1, :now)"
+            ),
+            {"now": now},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO magic_link_tokens (id, user_id, token_hash, expires_at, created_at)"
+                " VALUES ('t1', 'u1', 'hash', :now, :now)"
+            ),
+            {"now": now},
+        )
+
+    command.upgrade(alembic_config, "head")
+
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM users")) == 1
+        assert connection.scalar(text("SELECT count(*) FROM magic_link_tokens")) == 1
+    engine.dispose()
