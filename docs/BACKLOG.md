@@ -134,11 +134,12 @@
 - **Critério de aceite:** `terraform fmt -check` e `terraform validate` passando sem erros; documentação de uso em `infra/terraform/README.md`.
 
 ### TASK-09: Pipeline GHCR + Aplicação de Referência
-- [ ] **Assumir TASK-09**
+- [x] **Assumir TASK-09**
 - **Arquivos alvo:** `examples/reference-app/` (ou repositório separado documentado)
 - **Especificação:**
   - App mínima (FastAPI ou Node.js) com `Dockerfile`, `GET /health` retornando `{"status": "ok"}` e workflow `.github/workflows/publish-ghcr.yml` publicando imagem com tag `<commit_sha>` e `latest` em `ghcr.io`.
 - **Critério de aceite:** Deploy, atualização de versão e rollback em 1 clique validados ponta a ponta contra uma VPS de teste.
+- **Pendente:** executar o roteiro de `examples/reference-app/README.md` em uma VPS, depois do merge do backend.
 
 ---
 
