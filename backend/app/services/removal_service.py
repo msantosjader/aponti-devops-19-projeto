@@ -83,7 +83,7 @@ async def _remove_containers(
                 session, server, deployer.remove_script(project_name(app, environment))
             )
             if not result.succeeded:
-                raise SSHError("O Docker não conseguiu remover o container.")
+                raise SSHError("Não foi possível remover o container ou o domínio.")
         except SSHError as exc:
             if not force:
                 raise SSHError(f"{server.name}: {exc} Nada foi excluído da plataforma.") from exc

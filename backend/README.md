@@ -74,6 +74,8 @@ Na primeira conexão, a API grava a identidade do servidor (`hostKeyFingerprint`
 - **Imagem:** o pipeline do repositório precisa publicar `ghcr.io/<org>/<repo>:<sha completo do commit>`.
 - **VPS:** precisa de Docker com o plugin Compose, `curl` e um usuário SSH com acesso ao Docker.
 - **Health check:** a aplicação tem cerca de 1 minuto para responder `200` no caminho configurado. Senão, a versão anterior é restaurada.
+- **Domínio e HTTPS:** com a versão no ar, a API publica o domínio no Nginx da VPS e emite o certificado. Se falhar (ex.: o DNS ainda não aponta para a VPS), o deploy continua válido e o motivo fica em `domainError`; corrija e faça o deploy de novo. A VPS precisa ter sido preparada por `infra/terraform`.
+- **Edição do domínio:** vale a partir do próximo deploy. Até lá, `publishedDomain` mostra o que está no ar.
 - **Rollback:** `POST /api/v1/deployments/{id}/rollback` volta para a versão daquele deploy, com as variáveis atuais.
 - **Processo único:** rode a API com um só worker. Ao iniciar, ela marca como falhos os deploys que estavam em andamento.
 

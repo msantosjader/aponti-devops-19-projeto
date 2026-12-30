@@ -1,0 +1,11 @@
+# Copie para terraform.tfvars (ignorado pelo Git) e preencha.
+host                 = "192.0.2.10"
+ssh_user             = "root"
+ssh_private_key_path = "~/.ssh/id_ed25519"
+deploy_public_key    = "ssh-ed25519 AAAA... plataforma"
+
+# Recomendado: a saída de `cat /etc/ssh/ssh_host_ecdsa_key.pub` no console do provedor.
+# ssh_host_key = "ecdsa-sha2-nistp256 AAAA..."
+
+# Opcional: e-mail da conta no Let's Encrypt, que emite os certificados HTTPS.
+# acme_email = "infra@example.com"

@@ -102,6 +102,8 @@ async def test_creates_app_with_first_environment(create_app, client, headers, s
                 "healthStatus": "unknown",
                 "currentVersion": None,
                 "lastDeployAt": None,
+                "publishedDomain": None,
+                "domainError": None,
             }
         ],
     }

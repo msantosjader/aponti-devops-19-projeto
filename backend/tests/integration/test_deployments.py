@@ -58,6 +58,7 @@ def fast_and_isolated(monkeypatch):
     monkeypatch.setattr(settings, "encryption_key", SecretStr(Fernet.generate_key().decode()))
     monkeypatch.setattr(deployer, "HEALTH_ATTEMPTS", 2)
     monkeypatch.setattr(deployer, "HEALTH_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr(deployer, "SITE_COMMAND", '"$HOME/bin/aponti-site"', raising=False)
 
 
 @pytest.fixture
@@ -630,3 +631,115 @@ async def test_nothing_is_deleted_during_a_deploy(app_id, deploy, client, header
     app = await client.delete(f"/apps/{app_id}?force=true", headers=headers["admin"])
 
     assert (env.status_code, app.status_code) == (409, 409)
+
+
+# --- Domínio e HTTPS ---
+
+DOMAIN = "portal-staging.example.com"
+
+
+async def test_deploy_publishes_the_domain(app_id, deploy, environment, vps):
+    result = await deploy(app_id)
+
+    assert vps.read("site-portal-staging").split() == [DOMAIN, "20000"]
+    assert any(f"https://{DOMAIN}" in line for line in result["logs"])
+    env = await environment(app_id)
+    assert (env["publishedDomain"], env["domainError"]) == (DOMAIN, None)
+
+
+async def test_domain_failure_keeps_the_deploy_and_tells_the_reason(
+    app_id, deploy, environment, vps
+):
+    vps.write("site-error", "saída do certbot\nERRO: O domínio ainda não existe no DNS.\n")
+
+    result = await deploy(app_id)
+
+    assert (result["status"], result["healthStatus"]) == ("success", "healthy")
+    assert any("saída do certbot" in line for line in result["logs"])
+    env = await environment(app_id)
+    assert env["currentVersion"] == "v1 (1111111)"
+    assert env["publishedDomain"] is None
+    assert env["domainError"] == "O domínio ainda não existe no DNS."
+
+    (vps.home / "site-error").unlink()
+    await deploy(app_id)
+    env = await environment(app_id)
+    assert (env["publishedDomain"], env["domainError"]) == (DOMAIN, None)
+
+
+async def test_server_without_the_site_command_asks_for_a_new_bootstrap(
+    app_id, deploy, environment, vps
+):
+    (vps.home / "bin/aponti-site").unlink()
+
+    result = await deploy(app_id)
+
+    assert result["status"] == "success"
+    assert "bootstrap" in (await environment(app_id))["domainError"]
+
+
+async def test_connection_lost_while_publishing_the_domain_is_not_a_failed_deploy(
+    app_id, deploy, environment, monkeypatch
+):
+    real = deploy_service.run_script
+
+    async def drop(target, script, **options):
+        if "publish" in script:
+            raise deploy_service.SSHError("Não foi possível conectar ao servidor.")
+        return await real(target, script, **options)
+
+    monkeypatch.setattr(deploy_service, "run_script", drop)
+
+    assert (await deploy(app_id))["status"] == "success"
+    assert "conectar" in (await environment(app_id))["domainError"]
+
+
+async def test_edited_domain_goes_live_on_the_next_deploy(
+    app_id, deploy, environment, client, headers, vps
+):
+    await deploy(app_id)
+    await client.patch(
+        f"/apps/{app_id}/envs/staging",
+        headers=headers["admin"],
+        json={"domain": "novo.example.com"},
+    )
+    env = await environment(app_id)
+    assert (env["domain"], env["publishedDomain"]) == ("novo.example.com", DOMAIN)
+
+    await deploy(app_id)
+
+    assert vps.read("site-portal-staging").split() == ["novo.example.com", "20000"]
+    assert (await environment(app_id))["publishedDomain"] == "novo.example.com"
+
+
+async def test_unhealthy_version_does_not_touch_the_domain(app_id, deploy, vps):
+    vps.write("unhealthy", SHA_1 + "\n")
+
+    await deploy(app_id)
+
+    assert vps.read("site-calls") == ""
+
+
+async def test_deleting_environment_removes_the_domain(app_id, deploy, client, headers, vps):
+    await deploy(app_id)
+    url = f"/apps/{app_id}/envs/staging"
+    vps.write("site-error", "ERRO: Nginx com erro.\n")
+    refused = await client.delete(url, headers=headers["admin"])
+    assert refused.status_code == 502
+    (vps.home / "site-error").unlink()
+
+    response = await client.delete(url, headers=headers["admin"])
+
+    assert response.status_code == 204
+    assert not (vps.home / "site-portal-staging").exists()
+
+
+async def test_server_without_the_site_command_can_still_be_cleaned(
+    app_id, deploy, client, headers, vps
+):
+    await deploy(app_id)
+    (vps.home / "bin/aponti-site").unlink()
+
+    response = await client.delete(f"/apps/{app_id}/envs/staging", headers=headers["admin"])
+
+    assert response.status_code == 204

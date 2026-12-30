@@ -101,15 +101,40 @@ cat "$HOME/listening" 2>/dev/null || true
 """
 
 
+SUDO_STUB = r"""#!/bin/sh
+[ "$1" = -n ] || exit 1
+shift
+exec "$@"
+"""
+
+# "site-<projeto>" guarda o domínio e a porta publicados no Nginx.
+SITE_STUB = r"""#!/bin/sh
+echo "$*" >> "$HOME/site-calls"
+if [ -f "$HOME/site-error" ]; then cat "$HOME/site-error"; exit 1; fi
+case "$1" in
+  publish) echo "$3 $4" > "$HOME/site-$2"; echo "Domínio publicado: https://$3" ;;
+  remove) rm -f "$HOME/site-$2" ;;
+esac
+"""
+
+STUBS = {
+    "docker": DOCKER_STUB,
+    "curl": CURL_STUB,
+    "ss": SS_STUB,
+    "sudo": SUDO_STUB,
+    "aponti-site": SITE_STUB,
+}
+
+
 class FakeDockerHost(FakeVps):
-    """VPS que executa os scripts de verdade, com docker, curl e ss simulados."""
+    """VPS que executa os scripts de verdade, com os programas dela simulados."""
 
     def __init__(self, home: Path):
         super().__init__()
         self.home = home
         bin_dir = home / "bin"
         bin_dir.mkdir(parents=True)
-        for name, content in {"docker": DOCKER_STUB, "curl": CURL_STUB, "ss": SS_STUB}.items():
+        for name, content in STUBS.items():
             (bin_dir / name).write_text(content)
             (bin_dir / name).chmod(0o755)
         (home / "unhealthy").touch()
