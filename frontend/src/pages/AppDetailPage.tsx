@@ -13,14 +13,17 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { CiOverrideModal } from '../components/CiOverrideModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EnvVarsSection } from '../components/EnvVarsSection';
 import { EnvironmentFormModal } from '../components/EnvironmentFormModal';
 import { FeedbackBanner, type Feedback } from '../components/FeedbackBanner';
 import { Field, FormModal, inputClass } from '../components/Modal';
+import { NextCommitStatus } from '../components/NextCommitStatus';
 import { ServerMetricsBar } from '../components/ServerMetricsBar';
 import { StatusIndicator } from '../components/StatusIndicator';
 import { TerminalLogViewer } from '../components/TerminalLogViewer';
+import { useCiCheck } from '../hooks/useCiCheck';
 import { usePolling } from '../hooks/usePolling';
 import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
@@ -83,7 +86,7 @@ function IconButton({ label, danger = false, onClick, children }: IconButtonProp
   );
 }
 
-type Dialog = 'add-env' | 'edit-env' | 'delete-env' | 'edit-app' | 'delete-app';
+type Dialog = 'ci-override' | 'add-env' | 'edit-env' | 'delete-env' | 'edit-app' | 'delete-app';
 
 export function AppDetailPage({ user }: AppDetailPageProps) {
   const { appId = '' } = useParams<{ appId: string }>();
@@ -142,6 +145,15 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
     if (finished) setFeedback(describeResult(finished));
   }, runningDeployments.length > 0);
 
+  const currentEnv =
+    app?.environments.find((e) => e.environment === preferredEnv) ?? app?.environments[0];
+  const {
+    ci,
+    error: ciError,
+    loading: ciLoading,
+    refresh: refreshCi,
+  } = useCiCheck(appId, currentEnv?.environment, currentEnv?.branch);
+
   const closeDialog = () => setDialog(null);
 
   const handleSelectEnv = (environment: EnvironmentName) => {
@@ -159,16 +171,22 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
     setFeedback({ type: 'success', text: `Ambiente ${environment} salvo.` });
   };
 
-  const startAction = async (start: () => Promise<Deployment>, failure: string) => {
+  const showStarted = (started: Deployment) => {
     setFeedback(null);
     setLogMode('deploy');
+    setDeployments((prev) => [started, ...prev]);
+    setActiveLogDepId(started.id);
+  };
+
+  const startAction = async (start: () => Promise<Deployment>, failure: string) => {
+    setFeedback(null);
     setBusyAction(true);
     try {
-      const started = await start();
-      setDeployments((prev) => [started, ...prev]);
-      setActiveLogDepId(started.id);
+      showStarted(await start());
     } catch (err: unknown) {
       setFeedback({ type: 'error', text: errorMessage(err, failure) });
+      // O CI pode ter mudado desde a última consulta.
+      refreshCi();
     } finally {
       setBusyAction(false);
     }
@@ -211,8 +229,6 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
     );
   }
 
-  const currentEnv =
-    app.environments.find((e) => e.environment === preferredEnv) ?? app.environments[0];
   const selectedEnv = currentEnv?.environment ?? preferredEnv;
   const domainNotice = currentEnv ? getDomainNotice(currentEnv) : null;
   const targetServerId = chosenServerId || currentEnv?.serverId || '';
@@ -441,12 +457,16 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
               <button
                 type="button"
                 disabled={!canDeployThisEnv || busyAction || isDeploying}
-                onClick={() =>
-                  startAction(
+                onClick={() => {
+                  if (ci?.blocksDeploy) {
+                    setDialog('ci-override');
+                    return;
+                  }
+                  void startAction(
                     () => platformService.triggerDeploy(app.id, selectedEnv, targetServerId),
                     'Erro ao disparar deploy.',
-                  )
-                }
+                  );
+                }}
                 className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-45 disabled:cursor-not-allowed rounded-lg shadow-[0_8px_24px_-6px_rgba(37,99,235,0.75)] transition-all whitespace-nowrap shrink-0"
               >
                 <Play size={14} aria-hidden="true" />
@@ -454,6 +474,8 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
               </button>
             </div>
           </div>
+
+          <NextCommitStatus ci={ci} error={ciError} loading={ciLoading} onRefresh={refreshCi} />
 
           {selectedServer && (
             <div className="pt-4 border-t border-blue-950/70 space-y-2">
@@ -656,6 +678,18 @@ function AppDetail({ appId, user }: { appId: string; user: AuthUser }) {
           app={app}
           onSaved={(updated) => {
             setApp(updated);
+            closeDialog();
+          }}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === 'ci-override' && ci && (
+        <CiOverrideModal
+          ci={ci}
+          onConfirm={async (reason) => {
+            showStarted(
+              await platformService.triggerDeploy(app.id, selectedEnv, targetServerId, reason),
+            );
             closeDialog();
           }}
           onClose={closeDialog}

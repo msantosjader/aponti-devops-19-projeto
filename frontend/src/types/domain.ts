@@ -124,6 +124,18 @@ export interface Application {
   environments: AppEnvironment[];
 }
 
+export type CiStatus = 'passed' | 'failed' | 'running' | 'missing' | 'unknown';
+
+/** O commit que o próximo deploy publicaria e o resultado do CI dele no GitHub. */
+export interface CiCheck {
+  branch: string;
+  commitSha: string;
+  commitMessage: string;
+  status: CiStatus;
+  failedChecks: string[];
+  blocksDeploy: boolean;
+}
+
 export interface Deployment {
   id: string;
   appId: string;
@@ -135,6 +147,8 @@ export interface Deployment {
   commitMessage: string;
   status: DeployStatus;
   healthStatus: HealthStatus;
+  /** `null` em rollbacks, que não consultam o CI. */
+  ciStatus: CiStatus | null;
   triggeredBy: string;
   startedAt: string;
   /** `null` enquanto está em andamento. */

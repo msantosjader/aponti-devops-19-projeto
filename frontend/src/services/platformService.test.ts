@@ -82,3 +82,15 @@ test('variáveis e deploy usam as rotas do ambiente', async () => {
   );
   assert.deepEqual(sent[1]?.body, { environment: 'dev', serverId: 's1' });
 });
+
+test('consulta o CI e envia o motivo só quando a produção é liberada', async () => {
+  const sent = stubFetch({});
+  await platformService.getCi('a1', 'prod');
+  await platformService.triggerDeploy('a1', 'prod', 's1', 'Correção urgente');
+  assert.equal(sent[0]?.url, `${API}/apps/a1/envs/prod/ci`);
+  assert.deepEqual(sent[1]?.body, {
+    environment: 'prod',
+    serverId: 's1',
+    ciOverrideReason: 'Correção urgente',
+  });
+});
