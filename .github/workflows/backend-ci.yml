@@ -28,6 +28,14 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: teste
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 30
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,6 +68,13 @@ jobs:
 
       - name: Run tests
         run: uv run pytest tests/ -v
+
+      # O banco de produção. Os mesmos testes, em bancos temporários.
+      - name: Run tests on PostgreSQL
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        env:
+          TEST_POSTGRES_URL: postgresql+asyncpg://postgres:teste@127.0.0.1:5432/postgres
+        run: uv run pytest tests/integration -q
 
       # Os passos de segurança rodam mesmo se lint/testes falharem, para o relatório
       # sair completo numa execução. Só não rodam se a execução foi cancelada ou se o

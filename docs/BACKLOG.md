@@ -151,7 +151,8 @@
 - Os testes rodam no GitHub Actions, nunca na plataforma.
 
 ### TASK-14: Colocar a plataforma em produção
-- [ ] **Assumir TASK-14**
+- [x] **Assumir TASK-14**
+- **Entrega:** `infra/plataforma/`. Falta validar em uma VPS real.
 - **Especificação:** `Dockerfile` do backend, driver do PostgreSQL (`asyncpg`), Compose de produção e backup do banco e da `ENCRYPTION_KEY`, guardados em lugares diferentes. A API deve rodar com um só worker.
 
 ### TASK-15: Monitoramento com alerta por e-mail (depende da TASK-07)

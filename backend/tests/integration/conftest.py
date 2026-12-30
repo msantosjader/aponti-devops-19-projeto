@@ -1,12 +1,17 @@
+import asyncio
+import os
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import settings
 from app.domain.enums import UserRole
@@ -18,39 +23,63 @@ from app.main import app
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture
-def db_path(tmp_path):
-    return tmp_path / "test.db"
+# Sem valor, os testes usam SQLite. Com ele, usam bancos temporários neste PostgreSQL:
+#   TEST_POSTGRES_URL=postgresql+asyncpg://usuario:senha@localhost:5432/postgres
+POSTGRES_URL = os.environ.get("TEST_POSTGRES_URL", "")
 
 
-def make_alembic_config(db_path: Path) -> Config:
+def _run_on_postgres(statement: str) -> None:
+    async def run() -> None:
+        engine = create_async_engine(POSTGRES_URL, isolation_level="AUTOCOMMIT")
+        async with engine.connect() as connection:
+            await connection.execute(text(statement))
+        await engine.dispose()
+
+    asyncio.run(run())
+
+
+def _temporary_database(folder: Path, template: str | None = None) -> Iterator[str]:
+    """Cria um banco vazio, ou uma cópia de `template`, e o apaga no fim."""
+    if not POSTGRES_URL:
+        path = folder / "test.db"
+        if template:
+            shutil.copyfile(make_url(template).database, path)
+        yield f"sqlite+aiosqlite:///{path}"
+        return
+    name = f"teste_{uuid4().hex}"
+    source = f" TEMPLATE {make_url(template).database}" if template else ""
+    _run_on_postgres(f"CREATE DATABASE {name}{source}")
+    yield make_url(POSTGRES_URL).set(database=name).render_as_string(hide_password=False)
+    _run_on_postgres(f"DROP DATABASE {name} WITH (FORCE)")
+
+
+def make_alembic_config(database_url: str) -> Config:
     config = Config(BACKEND_ROOT / "alembic.ini")
-    config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db_path}")
+    config.set_main_option("sqlalchemy.url", database_url)
     return config
 
 
 @pytest.fixture
-def alembic_config(db_path):
-    return make_alembic_config(db_path)
+def empty_db(tmp_path):
+    yield from _temporary_database(tmp_path)
 
 
 @pytest.fixture(scope="session")
 def migrated_template(tmp_path_factory):
     """Banco vazio já migrado. Cada teste usa uma cópia, sem repetir as migrations."""
-    path = tmp_path_factory.mktemp("db") / "template.db"
-    command.upgrade(make_alembic_config(path), "head")
-    return path
+    for url in _temporary_database(tmp_path_factory.mktemp("db")):
+        command.upgrade(make_alembic_config(url), "head")
+        yield url
 
 
 @pytest.fixture
-def migrated_db(migrated_template, db_path):
-    shutil.copyfile(migrated_template, db_path)
-    return db_path
+def migrated_db(migrated_template, tmp_path):
+    yield from _temporary_database(tmp_path, migrated_template)
 
 
 @pytest.fixture
 async def session_factory(migrated_db):
-    engine = build_engine(f"sqlite+aiosqlite:///{migrated_db}")
+    engine = build_engine(migrated_db)
     yield async_sessionmaker(engine, expire_on_commit=False)
     await engine.dispose()
 
