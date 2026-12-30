@@ -7,7 +7,6 @@ import {
   RotateCcw,
   Search,
   Server,
-  SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
@@ -22,7 +21,6 @@ interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   user: AuthUser;
-  onOpenApiConfig: () => void;
 }
 
 interface PaletteItem {
@@ -33,12 +31,7 @@ interface PaletteItem {
   action: () => void;
 }
 
-export function CommandPalette({
-  open,
-  onClose,
-  user,
-  onOpenApiConfig,
-}: CommandPaletteProps) {
+export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [apps, setApps] = useState<Application[]>([]);
@@ -50,12 +43,9 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
-    Promise.all([platformService.listApps(), platformService.listServers()]).then(
-      ([appList, srvList]) => {
-        setApps(appList);
-        setServers(srvList);
-      },
-    );
+    // Sem a API, a busca ainda serve para navegar entre as telas.
+    platformService.listApps().then(setApps, () => undefined);
+    platformService.listServers().then(setServers, () => undefined);
     window.setTimeout(() => inputRef.current?.focus(), 30);
   }, [open]);
 
@@ -66,11 +56,41 @@ export function CommandPalette({
     };
 
     const nav: PaletteItem[] = [
-      { id: 'nav-home', group: 'Navegação', label: 'Visão Geral', detail: 'KPIs, frota e deploys recentes', action: () => go('/') },
-      { id: 'nav-servers', group: 'Navegação', label: 'Servidores VPS', detail: 'Telemetria SSH e planos Terraform', action: () => go('/servers') },
-      { id: 'nav-apps', group: 'Navegação', label: 'Aplicações', detail: 'Serviços Docker/GHCR e ambientes', action: () => go('/apps') },
-      { id: 'nav-deploys', group: 'Navegação', label: 'Deploys & Rollback', detail: 'Histórico consolidado e logs', action: () => go('/deploys') },
-      { id: 'nav-audit', group: 'Navegação', label: 'Trilha de Auditoria', detail: 'Eventos imutáveis e CSV', action: () => go('/audit') },
+      {
+        id: 'nav-home',
+        group: 'Navegação',
+        label: 'Visão Geral',
+        detail: 'KPIs, frota e deploys recentes',
+        action: () => go('/'),
+      },
+      {
+        id: 'nav-servers',
+        group: 'Navegação',
+        label: 'Servidores VPS',
+        detail: 'Cadastro, conexão SSH e telemetria',
+        action: () => go('/servers'),
+      },
+      {
+        id: 'nav-apps',
+        group: 'Navegação',
+        label: 'Aplicações',
+        detail: 'Serviços Docker/GHCR e ambientes',
+        action: () => go('/apps'),
+      },
+      {
+        id: 'nav-deploys',
+        group: 'Navegação',
+        label: 'Deploys & Rollback',
+        detail: 'Histórico consolidado e logs',
+        action: () => go('/deploys'),
+      },
+      {
+        id: 'nav-audit',
+        group: 'Navegação',
+        label: 'Trilha de Auditoria',
+        detail: 'Eventos imutáveis e CSV',
+        action: () => go('/audit'),
+      },
     ];
 
     if (canManageUsers(user.role)) {
@@ -108,26 +128,13 @@ export function CommandPalette({
       action: () => go('/servers'),
     }));
 
-    const actionItems: PaletteItem[] = [
-      {
-        id: 'act-api',
-        group: 'Ações rápidas',
-        label: 'Configurar Backend FastAPI',
-        detail: 'Alternar Modo Local / API Real e testar /health',
-        action: () => {
-          onClose();
-          onOpenApiConfig();
-        },
-      },
-    ];
-
-    const all = [...appItems, ...serverItems, ...nav, ...actionItems];
+    const all = [...appItems, ...serverItems, ...nav];
     const q = query.trim().toLowerCase();
     if (!q) return all;
     return all.filter((item) =>
       `${item.label} ${item.detail} ${item.group}`.toLowerCase().includes(q),
     );
-  }, [apps, servers, query, user.role, navigate, onClose, onOpenApiConfig]);
+  }, [apps, servers, query, user.role, navigate, onClose]);
 
   if (!open) return null;
 
@@ -150,8 +157,6 @@ export function CommandPalette({
   const renderGroupIcon = (group: string) => {
     if (group === 'Aplicações') return <Box size={14} className="text-blue-400 shrink-0" />;
     if (group === 'Servidores VPS') return <Server size={14} className="text-sky-400 shrink-0" />;
-    if (group === 'Ações rápidas')
-      return <SlidersHorizontal size={14} className="text-blue-400 shrink-0" />;
     return <Activity size={14} className="text-slate-400 shrink-0" />;
   };
 
@@ -206,7 +211,9 @@ export function CommandPalette({
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={item.action}
                   className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
-                    isSelected ? 'bg-blue-600/20 text-white' : 'text-slate-300 hover:bg-slate-900/80'
+                    isSelected
+                      ? 'bg-blue-600/20 text-white'
+                      : 'text-slate-300 hover:bg-slate-900/80'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">

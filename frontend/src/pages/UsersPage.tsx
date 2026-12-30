@@ -1,9 +1,13 @@
-import { Plus, ShieldAlert, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Plus, ShieldAlert } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { FeedbackBanner, type Feedback } from '../components/FeedbackBanner';
+import { JobTitlesSection } from '../components/JobTitlesSection';
 import { StatusIndicator } from '../components/StatusIndicator';
+import { UserFormModal } from '../components/UserFormModal';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
-import type { AuthUser, ManagedUser, UserRole } from '../types/domain';
-import { validateEmail } from '../utils/filters';
+import type { AuthUser, JobTitle, ManagedUser } from '../types/domain';
+import { formatDateTime, formatPhone } from '../utils/format';
 import { canManageUsers, getRoleDescription, getRoleLabel } from '../utils/rbac';
 
 interface UsersPageProps {
@@ -13,11 +17,21 @@ interface UsersPageProps {
 const RBAC_MATRIX_ROWS = [
   { resource: 'Gerenciar usuários e níveis de acesso', admin: true, dev: false, viewer: false },
   { resource: 'Configurar chave GitHub / GHCR', admin: true, dev: false, viewer: false },
-  { resource: 'Cadastrar VPS e gerar planos Terraform', admin: true, dev: false, viewer: false },
+  { resource: 'Cadastrar, editar e excluir VPS', admin: true, dev: false, viewer: false },
   { resource: 'Testar conexão SSH em VPS', admin: true, dev: true, viewer: false },
-  { resource: 'Criar apps e editar env vars (dev / staging)', admin: true, dev: true, viewer: false },
+  {
+    resource: 'Criar apps e editar env vars (dev / staging)',
+    admin: true,
+    dev: true,
+    viewer: false,
+  },
   { resource: 'Editar env vars e deploy/rollback em prod', admin: true, dev: false, viewer: false },
-  { resource: 'Disparar deploy / rollback em dev / staging', admin: true, dev: true, viewer: false },
+  {
+    resource: 'Disparar deploy / rollback em dev / staging',
+    admin: true,
+    dev: true,
+    viewer: false,
+  },
   { resource: 'Consultar logs e trilha de auditoria', admin: true, dev: true, viewer: true },
 ];
 
@@ -25,20 +39,27 @@ export function UsersPage({ user }: UsersPageProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const isAdmin = canManageUsers(user.role);
   const [loading, setLoading] = useState(isAdmin);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState<UserRole>('developer');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [jobTitles, setJobTitles] = useState<JobTitle[]>([]);
+  const [editing, setEditing] = useState<ManagedUser | 'new' | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+
+  const load = useCallback(
+    () =>
+      Promise.all([platformService.listManagedUsers(), platformService.listJobTitles()])
+        .then(([userList, titleList]) => {
+          setUsers(userList);
+          setJobTitles(titleList);
+        })
+        .catch((err: unknown) =>
+          setFeedback({ type: 'error', text: errorMessage(err, 'Erro ao listar usuários.') }),
+        )
+        .finally(() => setLoading(false)),
+    [],
+  );
 
   useEffect(() => {
-    if (!isAdmin) return;
-    platformService
-      .listManagedUsers()
-      .then(setUsers)
-      .finally(() => setLoading(false));
-  }, [isAdmin]);
+    if (isAdmin) void load();
+  }, [isAdmin, load]);
 
   if (!isAdmin) {
     return (
@@ -55,49 +76,18 @@ export function UsersPage({ user }: UsersPageProps) {
     );
   }
 
-  const handleCreateUser = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || name.trim().length < 2) {
-      setFormError('Informe o nome completo do colaborador.');
-      return;
-    }
-    const emailErr = validateEmail(email);
-    if (emailErr) {
-      setFormError(emailErr);
-      return;
-    }
-
-    setFormError(null);
-    try {
-      const created = await platformService.createManagedUser({ name, email, role });
-      setUsers((prev) => [created, ...prev]);
-      setModalOpen(false);
-      setName('');
-      setEmail('');
-      setRole('developer');
-      setFeedback({
-        type: 'success',
-        text: `Usuário ${created.name} (${created.email}) autorizado com perfil ${getRoleLabel(created.role)}.`,
-      });
-    } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : 'Erro ao cadastrar usuário.');
-    }
-  };
-
-  const handleRoleChange = async (target: ManagedUser, nextRole: UserRole) => {
-    try {
-      const updated = await platformService.updateManagedUser(target.id, { role: nextRole });
-      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-      setFeedback({
-        type: 'success',
-        text: `Perfil de ${updated.name} atualizado para ${getRoleLabel(updated.role)}.`,
-      });
-    } catch (err: unknown) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao atualizar perfil.',
-      });
-    }
+  const handleSaved = (saved: ManagedUser) => {
+    const isNew = editing === 'new';
+    setUsers((prev) =>
+      isNew ? [saved, ...prev] : prev.map((u) => (u.id === saved.id ? saved : u)),
+    );
+    setEditing(null);
+    setFeedback({
+      type: 'success',
+      text: isNew
+        ? `${saved.name} já pode pedir o link de acesso com ${saved.email}.`
+        : `Dados de ${saved.name} salvos.`,
+    });
   };
 
   const handleToggleActive = async (target: ManagedUser) => {
@@ -115,7 +105,7 @@ export function UsersPage({ user }: UsersPageProps) {
     } catch (err: unknown) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao alterar status.',
+        text: errorMessage(err, 'Erro ao alterar status.'),
       });
     }
   };
@@ -128,35 +118,21 @@ export function UsersPage({ user }: UsersPageProps) {
             Usuários & Controle de Acesso (RBAC)
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Apenas e-mails corporativos ativos desta lista conseguem receber Magic Link de acesso.
+            Só quem está ativo nesta lista recebe o link de acesso.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => {
-            setFormError(null);
-            setModalOpen(true);
-          }}
+          onClick={() => setEditing('new')}
           className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-[0_8px_24px_-6px_rgba(37,99,235,0.7)] transition-all whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
           <Plus size={15} aria-hidden="true" />
-          <span>Novo Usuário</span>
+          <span>Novo usuário</span>
         </button>
       </div>
 
-      {feedback && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`px-4 py-3 rounded-xl border text-sm ${
-            feedback.type === 'error'
-              ? 'border-red-500/40 bg-red-950/40 text-red-200'
-              : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} />
 
       {/* Users Table */}
       <section className="rounded-xl surface-card overflow-hidden">
@@ -168,7 +144,8 @@ export function UsersPage({ user }: UsersPageProps) {
               <thead>
                 <tr className="border-b border-blue-950/75 bg-[#070d1b] text-[11px] font-medium text-slate-400">
                   <th className="py-3 px-5">Colaborador</th>
-                  <th className="py-3 px-4">E-mail Corporativo</th>
+                  <th className="py-3 px-4">Contato</th>
+                  <th className="py-3 px-4">Cargo</th>
                   <th className="py-3 px-4">Perfil RBAC</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Último Login</th>
@@ -184,27 +161,31 @@ export function UsersPage({ user }: UsersPageProps) {
                         {u.name}
                         {isSelf && <span className="ml-2 text-blue-400 font-normal">(você)</span>}
                       </td>
-                      <td className="py-3.5 px-4 font-mono text-slate-300">{u.email}</td>
                       <td className="py-3.5 px-4">
-                        <select
-                          aria-label={`Perfil de ${u.name}`}
-                          value={u.role}
-                          disabled={isSelf}
-                          onChange={(e) => handleRoleChange(u, e.target.value as UserRole)}
-                          className="px-2.5 py-1 text-xs input-dark rounded-md disabled:opacity-50"
-                        >
-                          <option value="admin">Admin (Gestor)</option>
-                          <option value="developer">Developer</option>
-                          <option value="viewer">Viewer</option>
-                        </select>
+                        <div className="font-mono text-slate-300">{u.email}</div>
+                        {u.phone && (
+                          <div className="mt-0.5 text-slate-400">{formatPhone(u.phone)}</div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-300">{u.jobTitle?.name ?? '—'}</td>
+                      <td className="py-3.5 px-4 text-slate-300 whitespace-nowrap">
+                        {getRoleLabel(u.role)}
                       </td>
                       <td className="py-3.5 px-4">
                         <StatusIndicator status={u.active ? 'active' : 'revoked'} compact />
                       </td>
                       <td className="py-3.5 px-4 font-mono tabular-nums text-slate-400">
-                        {u.lastLoginAt}
+                        {formatDateTime(u.lastLoginAt, 'nunca')}
                       </td>
-                      <td className="py-3.5 px-5 text-right">
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setEditing(u)}
+                          aria-label={`Editar ${u.name}`}
+                          className="mr-4 text-xs font-medium text-blue-400 hover:text-blue-300"
+                        >
+                          Editar
+                        </button>
                         <button
                           type="button"
                           disabled={isSelf}
@@ -226,6 +207,8 @@ export function UsersPage({ user }: UsersPageProps) {
           </div>
         )}
       </section>
+
+      <JobTitlesSection jobTitles={jobTitles} onChanged={load} />
 
       {/* RBAC Reference Matrix */}
       <section className="rounded-xl surface-card overflow-hidden">
@@ -273,105 +256,14 @@ export function UsersPage({ user }: UsersPageProps) {
         </div>
       </section>
 
-      {/* Modal: Novo Usuário */}
-      {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="new-user-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalOpen(false);
-          }}
-        >
-          <div className="w-full max-w-md rounded-xl surface-modal">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-blue-950/80">
-              <h2 id="new-user-title" className="font-display text-base font-semibold text-white">
-                Autorizar Novo Colaborador
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800/80"
-                aria-label="Fechar cadastro de usuário"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateUser} className="p-6 space-y-4" noValidate>
-              {formError && (
-                <div
-                  role="alert"
-                  className="px-3.5 py-2.5 rounded-lg border border-red-500/40 bg-red-950/40 text-xs text-red-200"
-                >
-                  {formError}
-                </div>
-              )}
-
-              <div>
-                <label htmlFor="usr-name" className="block text-xs font-medium text-slate-300 mb-1">
-                  Nome completo
-                </label>
-                <input
-                  id="usr-name"
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ana Carolina"
-                  className="w-full px-3 py-2 text-sm input-dark rounded-lg"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="usr-email" className="block text-xs font-medium text-slate-300 mb-1">
-                  E-mail corporativo
-                </label>
-                <input
-                  id="usr-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="ana@terabits.com.br"
-                  className="w-full px-3 py-2 text-sm font-mono input-dark rounded-lg"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="usr-role" className="block text-xs font-medium text-slate-300 mb-1">
-                  Perfil de acesso (RBAC)
-                </label>
-                <select
-                  id="usr-role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="w-full px-3 py-2 text-sm input-dark rounded-lg"
-                >
-                  <option value="admin">Admin (Gestor)</option>
-                  <option value="developer">Developer</option>
-                  <option value="viewer">Viewer</option>
-                </select>
-                <p className="mt-1 text-xs text-slate-400">{getRoleDescription(role)}</p>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-blue-950/75">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white rounded-lg"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-[0_6px_20px_-6px_rgba(37,99,235,0.65)]"
-                >
-                  Autorizar usuário
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {editing && (
+        <UserFormModal
+          user={editing === 'new' ? undefined : editing}
+          isSelf={editing !== 'new' && editing.email === user.email}
+          jobTitles={jobTitles}
+          onSaved={handleSaved}
+          onClose={() => setEditing(null)}
+        />
       )}
     </div>
   );

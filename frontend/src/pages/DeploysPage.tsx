@@ -1,8 +1,11 @@
 import { RotateCcw, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FeedbackBanner, type Feedback } from '../components/FeedbackBanner';
 import { StatusIndicator } from '../components/StatusIndicator';
 import { TerminalLogViewer } from '../components/TerminalLogViewer';
+import { usePolling } from '../hooks/usePolling';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type {
   Application,
@@ -12,6 +15,7 @@ import type {
   EnvironmentName,
 } from '../types/domain';
 import { filterDeployments } from '../utils/filters';
+import { formatDateTime, formatDuration } from '../utils/format';
 import { canRollback } from '../utils/rbac';
 
 interface DeploysPageProps {
@@ -27,7 +31,7 @@ export function DeploysPage({ user }: DeploysPageProps) {
   const [statusFilter, setStatusFilter] = useState<DeployStatus | 'all'>('all');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -38,6 +42,10 @@ export function DeploysPage({ user }: DeploysPageProps) {
         setApps(appList);
         if (deps[0]) setSelectedId(deps[0].id);
       })
+      .catch((err: unknown) => {
+        if (active)
+          setFeedback({ type: 'error', text: errorMessage(err, 'Erro ao listar deploys.') });
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -47,14 +55,7 @@ export function DeploysPage({ user }: DeploysPageProps) {
   }, []);
 
   const hasRunning = deployments.some((d) => d.status === 'running');
-  useEffect(() => {
-    if (!hasRunning) return;
-    const interval = window.setInterval(async () => {
-      const freshList = await platformService.listDeployments();
-      setDeployments(freshList);
-    }, 600);
-    return () => window.clearInterval(interval);
-  }, [hasRunning]);
+  usePolling(async () => setDeployments(await platformService.listDeployments()), hasRunning);
 
   const filtered = filterDeployments(deployments, {
     appId: appFilter,
@@ -74,12 +75,12 @@ export function DeploysPage({ user }: DeploysPageProps) {
       setSelectedId(rolled.id);
       setFeedback({
         type: 'success',
-        text: `Rollback de ${dep.appName} (${dep.environment}) para ${dep.versionTag} concluído.`,
+        text: `Rollback de ${dep.appName} (${dep.environment}) para ${dep.versionTag} iniciado.`,
       });
     } catch (err: unknown) {
       setFeedback({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Erro ao executar rollback.',
+        text: errorMessage(err, 'Erro ao executar rollback.'),
       });
     }
   };
@@ -95,18 +96,7 @@ export function DeploysPage({ user }: DeploysPageProps) {
         </p>
       </div>
 
-      {feedback && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`px-4 py-3 rounded-xl border text-sm ${
-            feedback.type === 'error'
-              ? 'border-red-500/40 bg-red-950/40 text-red-200'
-              : 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
+      <FeedbackBanner feedback={feedback} />
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center gap-3">
@@ -169,6 +159,7 @@ export function DeploysPage({ user }: DeploysPageProps) {
           {(
             [
               { id: 'all', label: 'Todos' },
+              { id: 'running', label: 'Em execução' },
               { id: 'success', label: 'Sucesso' },
               { id: 'failed', label: 'Falhou' },
               { id: 'rolled_back', label: 'Rollback' },
@@ -230,9 +221,9 @@ export function DeploysPage({ user }: DeploysPageProps) {
                         <span aria-hidden="true">·</span>
                         <span>{dep.serverName}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{dep.startedAt}</span>
+                        <span>{formatDateTime(dep.startedAt)}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{dep.durationSeconds}s</span>
+                        <span>{formatDuration(dep.durationSeconds)}</span>
                       </div>
                     </button>
                   );

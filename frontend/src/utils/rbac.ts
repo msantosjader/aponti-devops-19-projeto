@@ -16,10 +16,6 @@ export function canTestServer(role: UserRole): boolean {
   return role === 'admin' || role === 'developer';
 }
 
-export function canProvisionInfra(role: UserRole): boolean {
-  return role === 'admin';
-}
-
 export function canCreateApp(role: UserRole): boolean {
   return role === 'admin' || role === 'developer';
 }

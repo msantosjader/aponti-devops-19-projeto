@@ -1,13 +1,13 @@
-import type { ApiSettings } from '../types/domain';
+export const API_URL = (
+  (import.meta.env?.VITE_API_URL as string | undefined) || 'http://127.0.0.1:8000/api/v1'
+).replace(/\/+$/, '');
 
-const DEFAULT_API_URL =
-  (import.meta.env.VITE_API_URL as string | undefined) || 'http://127.0.0.1:8000/api/v1';
-
-const SETTINGS_KEY = 'aponti_api_settings_v1';
 const TOKEN_KEY = 'aponti_jwt_token_v1';
 
+/** `status` 0 quer dizer que a API não respondeu. */
 export class ApiError extends Error {
-  status: number;
+  readonly status: number;
+
   constructor(status: number, message: string) {
     super(message);
     this.name = 'ApiError';
@@ -15,140 +15,109 @@ export class ApiError extends Error {
   }
 }
 
-export function getApiSettings(): ApiSettings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<ApiSettings>;
-      return {
-        mode: parsed.mode === 'api' ? 'api' : 'local',
-        baseUrl: parsed.baseUrl || DEFAULT_API_URL,
-      };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return {
-    mode: 'local',
-    baseUrl: DEFAULT_API_URL,
-  };
-}
-
-export function saveApiSettings(settings: ApiSettings): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+export function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
 }
 
 export function getAuthToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
+  return localStorage.getItem(TOKEN_KEY);
 }
 
 export function setAuthToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
-  }
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
 }
 
-function mapHttpErrorMessage(status: number, detail?: string): string {
-  if (detail) return detail;
-  switch (status) {
-    case 401:
-      return 'Sessão expirada ou não autenticada. Faça login novamente.';
-    case 403:
-      return 'Permissão negada (RBAC): seu perfil não tem autorização para esta ação.';
-    case 404:
-      return 'Recurso não encontrado na API.';
-    case 422:
-      return 'Dados inválidos enviados na requisição. Verifique os campos preenchidos.';
-    case 502:
-      return 'Falha de comunicação com serviço externo (GitHub/SSH).';
-    default:
-      return `Erro inesperado na API FastAPI (HTTP ${status}).`;
+const expirationListeners = new Set<() => void>();
+
+/** Avisa quando a API recusa a sessão. Devolve a função que cancela o aviso. */
+export function onSessionExpired(listener: () => void): () => void {
+  expirationListeners.add(listener);
+  return () => void expirationListeners.delete(listener);
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  branch: 'branch',
+  description: 'descrição',
+  domain: 'domínio',
+  email: 'e-mail',
+  healthPath: 'rota de health check',
+  host: 'IP ou hostname',
+  key: 'chave',
+  name: 'nome',
+  organization: 'organização',
+  phone: 'telefone',
+  port: 'porta',
+  repoFullName: 'repositório',
+  sshPort: 'porta SSH',
+  sshPrivateKey: 'chave privada SSH',
+  sshUser: 'usuário SSH',
+  stack: 'stack',
+  token: 'token',
+  value: 'valor',
+};
+
+interface ValidationIssue {
+  type: string;
+  loc: Array<string | number>;
+  msg: string;
+}
+
+function describeIssue({ type, loc, msg }: ValidationIssue): string {
+  // `value_error` traz a nossa mensagem; as outras são do Pydantic, em inglês.
+  if (type === 'value_error' && msg.startsWith('Value error, ')) {
+    return msg.slice('Value error, '.length);
   }
+  const field = String(loc.at(-1) ?? '');
+  return `Valor inválido no campo ${FIELD_LABELS[field] ?? field}.`;
+}
+
+async function readErrorMessage(response: Response): Promise<string> {
+  const payload = (await response.json().catch(() => null)) as {
+    detail?: string | ValidationIssue[];
+  } | null;
+  const detail = payload?.detail;
+  if (Array.isArray(detail)) return detail.map(describeIssue).join(' ');
+  if (detail) return detail;
+  if (response.status === 401) return 'Sessão expirada. Entre novamente.';
+  if (response.status === 403) return 'Seu perfil não tem permissão para esta ação.';
+  return `Erro inesperado na API (HTTP ${response.status}).`;
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  /** Para o login: não envia a sessão atual, que nada tem a ver com o pedido. */
+  anonymous?: boolean;
 }
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit = {},
-  onUnauthorized?: () => void,
+  { method = 'GET', body, anonymous = false }: RequestOptions = {},
 ): Promise<T> {
-  const { baseUrl } = getApiSettings();
-  const normalizedBase = baseUrl.replace(/\/+$/, '');
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const token = getAuthToken();
-
-  const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type') && options.body) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+  const token = anonymous ? null : getAuthToken();
+  const headers = new Headers();
+  if (body !== undefined) headers.set('Content-Type', 'application/json');
+  if (token) headers.set('Authorization', `Bearer ${token}`);
 
   let response: Response;
   try {
-    response = await fetch(`${normalizedBase}${normalizedPath}`, {
-      ...options,
+    response = await fetch(`${API_URL}${path}`, {
+      method,
       headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(
-      0,
-      `Não foi possível conectar ao backend FastAPI em ${normalizedBase}. Verifique se o servidor está ativo ou use o Modo Local.`,
-    );
-  }
-
-  if (response.status === 401) {
-    setAuthToken(null);
-    onUnauthorized?.();
+    throw new ApiError(0, `Não foi possível conectar à API em ${API_URL}.`);
   }
 
   if (!response.ok) {
-    let detail: string | undefined;
-    try {
-      const payload = (await response.json()) as { detail?: string; message?: string };
-      detail = payload.detail || payload.message;
-    } catch {
-      // non-json error response
+    // Só conta como sessão expirada se o token recusado ainda é o atual.
+    if (response.status === 401 && token && token === getAuthToken()) {
+      setAuthToken(null);
+      expirationListeners.forEach((notify) => notify());
     }
-    throw new ApiError(response.status, mapHttpErrorMessage(response.status, detail));
+    throw new ApiError(response.status, await readErrorMessage(response));
   }
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return (await response.json()) as T;
-}
-
-export async function checkFastApiHealth(
-  baseUrl: string,
-): Promise<{ ok: boolean; statusText: string; latencyMs: number }> {
-  const healthUrl = baseUrl.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '') + '/health';
-  const started = performance.now();
-  try {
-    const res = await fetch(healthUrl, { method: 'GET' });
-    const latencyMs = Math.round(performance.now() - started);
-    if (!res.ok) {
-      return { ok: false, statusText: `HTTP ${res.status}`, latencyMs };
-    }
-    const body = (await res.json()) as { status?: string };
-    return {
-      ok: body.status === 'ok',
-      statusText: body.status === 'ok' ? 'Conectado (status: ok)' : 'Resposta inesperada',
-      latencyMs,
-    };
-  } catch {
-    const latencyMs = Math.round(performance.now() - started);
-    return {
-      ok: false,
-      statusText: 'Inacessível (CORS ou servidor offline)',
-      latencyMs,
-    };
-  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }

@@ -1,5 +1,6 @@
 import type { VpsServer } from '../types/domain';
 import { computeResourcePercent, getResourceTone } from '../utils/filters';
+import { formatNumber } from '../utils/format';
 
 interface ServerMetricsBarProps {
   server: VpsServer;
@@ -16,27 +17,25 @@ function barFillClass(percent: number, offline: boolean): string {
 
 export function ServerMetricsBar({ server, compact = false }: ServerMetricsBarProps) {
   const isOffline = server.status === 'offline';
-  const cpuPct = isOffline ? 0 : Math.max(0, Math.min(100, server.cpuUsagePercent));
-  const ramPct = isOffline ? 0 : computeResourcePercent(server.ramUsedGb, server.ramTotalGb);
-  const diskPct = computeResourcePercent(server.diskUsedGb, server.diskTotalGb);
+  // CPU e RAM mudam a todo instante; de uma VPS fora do ar, só o disco ainda diz algo.
+  const cpu = isOffline ? null : server.cpuUsagePercent;
+  const ram = isOffline ? null : server.ramUsedGb;
 
   const metrics = [
     {
       label: 'CPU',
-      pct: cpuPct,
-      detail: isOffline ? '—' : `${cpuPct}%`,
+      pct: Math.round(Math.max(0, Math.min(100, cpu ?? 0))),
+      detail: cpu === null ? '—' : `${formatNumber(cpu)}%`,
     },
     {
       label: 'RAM',
-      pct: ramPct,
-      detail: isOffline
-        ? `— / ${server.ramTotalGb} GB`
-        : `${server.ramUsedGb.toFixed(1)} / ${server.ramTotalGb} GB`,
+      pct: computeResourcePercent(ram, server.ramTotalGb),
+      detail: `${formatNumber(ram)} / ${formatNumber(server.ramTotalGb)} GB`,
     },
     {
       label: 'Disco',
-      pct: diskPct,
-      detail: `${server.diskUsedGb} / ${server.diskTotalGb} GB`,
+      pct: computeResourcePercent(server.diskUsedGb, server.diskTotalGb),
+      detail: `${formatNumber(server.diskUsedGb)} / ${formatNumber(server.diskTotalGb)} GB`,
     },
   ];
 

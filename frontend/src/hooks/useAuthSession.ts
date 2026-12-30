@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { onSessionExpired } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type { AuthUser } from '../types/domain';
 
@@ -8,51 +9,40 @@ function magicTokenFromUrl(): string | null {
 }
 
 export function useAuthSession() {
-  const [user, setUser] = useState<AuthUser | null>(() => platformService.getCurrentUser());
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [magicToken, setMagicToken] = useState<string | null>(magicTokenFromUrl);
+  const [magicToken, setMagicToken] = useState(magicTokenFromUrl);
+  const [user, setUser] = useState(() => platformService.getCurrentUser());
+  const [expired, setExpired] = useState(false);
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (magicTokenFromUrl()) return;
-    if (params.get('autostart') === '1' && !platformService.getCurrentUser()) {
-      platformService
-        .loginQuickProfile('jader@terabits.com.br')
-        .then((u) => {
-          setUser(u);
-          window.history.replaceState({}, '', '/');
-        })
-        .catch(() => {
-          // ignore if unavailable
-        });
-    }
-  }, []);
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        platformService.logout();
+        setUser(null);
+        setExpired(true);
+      }),
+    [],
+  );
 
-  const handleAuthenticated = useCallback((authenticatedUser: AuthUser) => {
-    setUser(authenticatedUser);
+  const handleAuthenticated = useCallback((authenticated: AuthUser) => {
+    window.history.replaceState({}, '', '/');
     setMagicToken(null);
-    if (window.location.pathname === '/auth/verify') {
-      window.history.replaceState({}, '', '/');
-    }
+    setExpired(false);
+    setUser(authenticated);
   }, []);
 
   const handleLogout = useCallback(() => {
     platformService.logout();
-    setUser(null);
     window.history.replaceState({}, '', '/');
+    setExpired(false);
+    setUser(null);
   }, []);
 
-  const handleRefreshKey = useCallback(() => {
-    setUser(platformService.getCurrentUser());
-    setRefreshKey((k) => k + 1);
-  }, []);
-
+  // Um link novo vale mais que a sessão aberta: pode ser de outra pessoa.
   return {
-    user,
-    refreshKey,
+    user: magicToken ? null : user,
     magicToken,
+    expired,
     handleAuthenticated,
     handleLogout,
-    handleRefreshKey,
   };
 }

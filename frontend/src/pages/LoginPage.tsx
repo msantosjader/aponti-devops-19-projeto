@@ -1,45 +1,23 @@
 import { ArrowRight, KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import apontiMark from '../assets/aponti-mark.svg';
+import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type { AuthUser } from '../types/domain';
 import { validateEmail } from '../utils/filters';
 
 interface LoginPageProps {
   onAuthenticated: (user: AuthUser) => void;
-  initialToken?: string | null;
+  initialToken: string | null;
+  sessionExpired: boolean;
 }
 
-const QUICK_PROFILES = [
-  {
-    name: 'Jader Santos',
-    email: 'jader@terabits.com.br',
-    roleLabel: 'Admin (Gestor)',
-    scope: 'Acesso total, produção e configurações',
-  },
-  {
-    name: 'Walisson Oliveira',
-    email: 'walisson@terabits.com.br',
-    roleLabel: 'Developer',
-    scope: 'Deploy dev/staging e testes SSH',
-  },
-  {
-    name: 'Suporte Terabits',
-    email: 'suporte@terabits.com.br',
-    roleLabel: 'Viewer',
-    scope: 'Leitura de logs, VPS e auditoria',
-  },
-];
-
-export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
-  const [email, setEmail] = useState('jader@terabits.com.br');
+export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: LoginPageProps) {
+  const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(Boolean(initialToken));
-  const [magicStep, setMagicStep] = useState<{
-    message: string;
-    token?: string;
-    email: string;
-  } | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [verifying, setVerifying] = useState(initialToken !== null);
+  const [sentMessage, setSentMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!initialToken) return;
@@ -51,8 +29,10 @@ export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
       })
       .catch((err: unknown) => {
         if (active) {
-          setError(err instanceof Error ? err.message : 'Falha ao validar link de acesso.');
-          setSubmitting(false);
+          // O token já foi gasto: recarregar a página não deve tentar usá-lo de novo.
+          window.history.replaceState({}, '', '/');
+          setError(errorMessage(err, 'Falha ao validar link de acesso.'));
+          setVerifying(false);
         }
       });
     return () => {
@@ -71,43 +51,11 @@ export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
     setError(null);
     setSubmitting(true);
     try {
-      const res = await platformService.requestMagicLink(email);
-      setMagicStep({
-        message: res.message,
-        token: res.devMagicToken,
-        email: email.trim().toLowerCase(),
-      });
+      const { message } = await platformService.requestMagicLink(email.trim());
+      setSentMessage(message);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Não foi possível gerar o link de acesso.');
+      setError(errorMessage(err, 'Não foi possível gerar o link de acesso.'));
     } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleVerifyDevToken = async () => {
-    if (!magicStep) return;
-    setError(null);
-    setSubmitting(true);
-    try {
-      const user = await platformService.verifyMagicToken(
-        magicStep.token ?? 'dev-token',
-        magicStep.email,
-      );
-      onAuthenticated(user);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Token expirado ou inválido.');
-      setSubmitting(false);
-    }
-  };
-
-  const handleQuickProfile = async (profileEmail: string) => {
-    setError(null);
-    setSubmitting(true);
-    try {
-      const user = await platformService.loginQuickProfile(profileEmail);
-      onAuthenticated(user);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Erro ao iniciar sessão.');
       setSubmitting(false);
     }
   };
@@ -136,8 +84,7 @@ export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
             Acesso corporativo sem senha
           </h1>
           <p className="mt-2 text-sm text-slate-400 leading-relaxed">
-            Informe seu e-mail corporativo autorizado para receber um Magic Link temporário com
-            emissão de sessão JWT e permissões RBAC.
+            Informe seu e-mail cadastrado para receber um link de acesso temporário.
           </p>
 
           {error && (
@@ -149,10 +96,26 @@ export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
             </div>
           )}
 
-          {!magicStep ? (
+          {sessionExpired && !error && (
+            <div
+              role="status"
+              className="mt-6 px-4 py-3 rounded-lg border border-amber-500/40 bg-amber-950/40 text-sm text-amber-200"
+            >
+              Sua sessão expirou. Entre novamente.
+            </div>
+          )}
+
+          {verifying ? (
+            <p role="status" className="mt-7 text-sm text-slate-300">
+              Validando o link de acesso...
+            </p>
+          ) : sentMessage === null ? (
             <form onSubmit={handleRequestLink} className="mt-7 space-y-4" noValidate>
               <div>
-                <label htmlFor="login-email" className="block text-sm font-medium text-slate-300 mb-1.5">
+                <label
+                  htmlFor="login-email"
+                  className="block text-sm font-medium text-slate-300 mb-1.5"
+                >
                   E-mail corporativo
                 </label>
                 <div className="relative">
@@ -178,7 +141,7 @@ export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
                 disabled={submitting}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-60 rounded-lg shadow-[0_8px_24px_-6px_rgba(37,99,235,0.75)] transition-all"
               >
-                <span>{submitting ? 'Gerando Magic Link...' : 'Enviar link de acesso'}</span>
+                <span>{submitting ? 'Enviando...' : 'Enviar link de acesso'}</span>
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
             </form>
@@ -187,70 +150,20 @@ export function LoginPage({ onAuthenticated, initialToken }: LoginPageProps) {
               <div className="flex items-start gap-3">
                 <KeyRound size={18} className="text-blue-400 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <p className="text-sm font-semibold text-white">Magic Link pronto</p>
-                  <p className="mt-1 text-xs text-slate-300 leading-relaxed">{magicStep.message}</p>
+                  <p className="text-sm font-semibold text-white">Verifique seu e-mail</p>
+                  <p className="mt-1 text-xs text-slate-300 leading-relaxed">{sentMessage}</p>
                 </div>
               </div>
 
-              {magicStep.token && (
-                <div className="p-3 rounded-lg bg-[#04070e] border border-blue-950/80 text-blue-300 font-mono text-xs break-all">
-                  /auth/verify?token={magicStep.token}
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <button
-                  type="button"
-                  onClick={handleVerifyDevToken}
-                  disabled={submitting}
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-[0_6px_20px_-6px_rgba(37,99,235,0.65)] transition-colors whitespace-nowrap"
-                >
-                  <span>{submitting ? 'Validando JWT...' : 'Confirmar link e entrar'}</span>
-                  <ArrowRight size={15} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMagicStep(null);
-                    setError(null);
-                  }}
-                  className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white border border-blue-950/80 bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  Trocar e-mail
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setSentMessage(null)}
+                className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white border border-blue-950/80 bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
+              >
+                Usar outro e-mail
+              </button>
             </div>
           )}
-
-          {/* Quick RBAC Profile Switcher */}
-          <div className="mt-10 pt-6 border-t border-blue-950/75">
-            <div className="text-xs font-medium text-slate-400 mb-3">
-              Acesso rápido por perfil RBAC (ambiente local)
-            </div>
-            <div className="space-y-2.5">
-              {QUICK_PROFILES.map((profile) => (
-                <button
-                  key={profile.email}
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => handleQuickProfile(profile.email)}
-                  className="w-full text-left px-4 py-3 rounded-xl surface-card-interactive flex items-center justify-between gap-3 disabled:opacity-60"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-slate-100 truncate">
-                      {profile.name}{' '}
-                      <span className="text-slate-600 font-normal" aria-hidden="true">
-                        ·
-                      </span>{' '}
-                      <span className="text-blue-400 font-medium">{profile.roleLabel}</span>
-                    </div>
-                    <div className="text-xs text-slate-400 truncate mt-0.5">{profile.scope}</div>
-                  </div>
-                  <ArrowRight size={15} className="text-blue-400 shrink-0" aria-hidden="true" />
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
 

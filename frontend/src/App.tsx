@@ -13,32 +13,22 @@ import { UsersPage } from './pages/UsersPage';
 import { canConfigureIntegrations, canManageUsers } from './utils/rbac';
 
 export default function App() {
-  const {
-    user,
-    refreshKey,
-    magicToken,
-    handleAuthenticated,
-    handleLogout,
-    handleRefreshKey,
-  } = useAuthSession();
+  const { user, magicToken, expired, handleAuthenticated, handleLogout } = useAuthSession();
 
   if (!user) {
-    return <LoginPage onAuthenticated={handleAuthenticated} initialToken={magicToken} />;
+    return (
+      <LoginPage
+        onAuthenticated={handleAuthenticated}
+        initialToken={magicToken}
+        sessionExpired={expired}
+      />
+    );
   }
 
   return (
-    <BrowserRouter key={refreshKey}>
+    <BrowserRouter>
       <Routes>
-        <Route
-          element={
-            <AppLayout
-              user={user}
-              onLogout={handleLogout}
-              onSwitchUser={handleAuthenticated}
-              onRefreshKey={handleRefreshKey}
-            />
-          }
-        >
+        <Route element={<AppLayout user={user} onLogout={handleLogout} />}>
           <Route index element={<OverviewPage user={user} />} />
           <Route path="servers" element={<ServersPage user={user} />} />
           <Route path="apps" element={<AppsPage user={user} />} />
@@ -48,11 +38,7 @@ export default function App() {
           <Route
             path="users"
             element={
-              canManageUsers(user.role) ? (
-                <UsersPage user={user} />
-              ) : (
-                <Navigate to="/" replace />
-              )
+              canManageUsers(user.role) ? <UsersPage user={user} /> : <Navigate to="/" replace />
             }
           />
           <Route

@@ -58,7 +58,7 @@ export function TerminalLogViewer({
           {isRunning && (
             <span className="inline-flex items-center gap-1.5 text-xs font-mono text-blue-400">
               <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-              <span>Polling ativo</span>
+              <span>Ao vivo</span>
             </span>
           )}
           <button
@@ -82,9 +82,10 @@ export function TerminalLogViewer({
         ) : (
           logs.map((line, index) => {
             const isError = /ERRO|FALH|HTTP 5\d\d|ERROR/i.test(line);
-            const isSuccess = /HTTP 200 OK|concluído com sucesso|finalizado com sucesso|ready|listening/i.test(
-              line,
-            );
+            const isSuccess =
+              /HTTP 200 OK|concluído com sucesso|finalizado com sucesso|ready|listening/i.test(
+                line,
+              );
             return (
               <div key={`${index}-${line.slice(0, 18)}`} className="flex gap-3">
                 <span className="select-none text-slate-600 tabular-nums w-6 text-right shrink-0">
