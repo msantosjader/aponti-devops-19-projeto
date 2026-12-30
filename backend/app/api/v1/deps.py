@@ -5,7 +5,8 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import UserRole
+from app.domain.enums import EnvironmentName, UserRole
+from app.domain.permissions import can_change_environment
 from app.infrastructure.db.models import User
 from app.infrastructure.db.session import get_session
 from app.infrastructure.security.jwt import InvalidTokenError, read_subject
@@ -49,6 +50,13 @@ def require_role(*roles: UserRole) -> Callable[[User], Awaitable[User]]:
         return user
 
     return check_role
+
+
+def check_environment_permission(user: User, environment: EnvironmentName) -> None:
+    if not can_change_environment(user.role, environment):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, f"Seu perfil não pode alterar o ambiente {environment}."
+        )
 
 
 CurrentUserDep = Annotated[User, Depends(get_current_user)]

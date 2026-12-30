@@ -1,0 +1,519 @@
+import asyncio
+import stat
+from pathlib import Path
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from pydantic import SecretStr
+from sqlalchemy import select
+
+from app import main
+from app.core.config import settings
+from app.domain.enums import DeployStatus, IntegrationStatus, UserRole
+from app.infrastructure.db.models import AuditLog, Deployment, GitHubIntegration, VpsServer
+from app.infrastructure.github import client as github_client
+from app.infrastructure.security.crypto import encrypt_secret
+from app.infrastructure.ssh import deployer
+from app.services import deploy_service
+from tests.integration.fake_vps import PRIVATE_KEY, FakeDockerHost
+
+TOKEN = "ghp_" + "t" * 36
+SHA_1, SHA_2 = "1" * 40, "2" * 40
+# Valores que quebrariam um .env ou seriam interpretados pelo shell ou pelo Compose.
+TRICKY = "a$HOME ${X:-y} \"aspas\" 'simples' `id` #fim\nlinha 2 = \\n"
+
+
+class FakeRepository:
+    """Último commit da branch no GitHub simulado."""
+
+    def __init__(self):
+        self.sha = SHA_1
+        self.failure: httpx.Response | None = None
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/repos/Terabits/portal/commits/develop"
+        return self.failure or httpx.Response(
+            200, json={"sha": self.sha, "commit": {"message": "feat: novidade\n\ndetalhes"}}
+        )
+
+
+@pytest.fixture
+def repository(monkeypatch):
+    fake = FakeRepository()
+    monkeypatch.setattr(github_client, "build_transport", lambda: httpx.MockTransport(fake))
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def fast_and_isolated(monkeypatch):
+    monkeypatch.setattr(settings, "encryption_key", SecretStr(Fernet.generate_key().decode()))
+    monkeypatch.setattr(deployer, "HEALTH_ATTEMPTS", 2)
+    monkeypatch.setattr(deployer, "HEALTH_INTERVAL_SECONDS", 0)
+
+
+@pytest.fixture
+async def headers(add_user, auth_headers):
+    return {
+        role.value: auth_headers(await add_user(email=f"{role}@example.com", role=role))
+        for role in UserRole
+    }
+
+
+@pytest.fixture
+async def add_vps(session, tmp_path):
+    started = []
+
+    async def _add_vps(name="vps-01") -> tuple[FakeDockerHost, str]:
+        host = FakeDockerHost(tmp_path / name)
+        await host.start()
+        started.append(host)
+        server = VpsServer(
+            name=name,
+            host="127.0.0.1",
+            ssh_port=host.port,
+            ssh_user="deploy",
+            ssh_private_key_encrypted=encrypt_secret(PRIVATE_KEY),
+        )
+        session.add(server)
+        await session.commit()
+        return host, server.id
+
+    yield _add_vps
+    for host in started:
+        await host.stop()
+
+
+@pytest.fixture
+async def vps(add_vps, session):
+    session.add(
+        GitHubIntegration(
+            id="github",
+            organization="Terabits",
+            token_encrypted=encrypt_secret(TOKEN),
+            token_masked="ghp_",
+            status=IntegrationStatus.CONNECTED,
+            updated_by="admin@example.com",
+        )
+    )
+    host, server_id = await add_vps()
+    host.server_id = server_id
+    return host
+
+
+@pytest.fixture
+def create_app(client, headers, vps):
+    async def _create_app(name="portal", environment="staging") -> str:
+        response = await client.post(
+            "/apps",
+            headers=headers["admin"],
+            json={
+                "name": name,
+                "stack": "FastAPI",
+                "repoFullName": "Terabits/portal",
+                "branch": "develop",
+                "environment": environment,
+                "serverId": vps.server_id,
+                "domain": f"{name}-{environment}.example.com",
+                "port": 3000,
+                "healthPath": "/health",
+            },
+        )
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+
+    return _create_app
+
+
+@pytest.fixture
+async def app_id(create_app, repository):
+    return await create_app()
+
+
+@pytest.fixture
+def deploy(client, headers):
+    """Dispara o deploy e devolve o resultado final (nos testes ele já terminou)."""
+
+    async def _deploy(app_id, environment="staging", role="admin", **extra) -> dict:
+        response = await client.post(
+            f"/apps/{app_id}/deploy",
+            headers=headers[role],
+            json={"environment": environment} | extra,
+        )
+        assert response.status_code == 202, response.text
+        assert response.json()["status"] == "running"
+        return await read(client, headers, response.json()["id"])
+
+    return _deploy
+
+
+async def read(client, headers, deployment_id: str) -> dict:
+    response = await client.get(f"/deployments/{deployment_id}/logs", headers=headers["viewer"])
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.fixture
+def environment(client, headers):
+    async def _environment(app_id) -> dict:
+        response = await client.get(f"/apps/{app_id}", headers=headers["viewer"])
+        return response.json()["environments"][0]
+
+    return _environment
+
+
+# --- Deploy ---
+
+
+async def test_successful_deploy(app_id, deploy, environment, vps, session):
+    result = await deploy(app_id)
+
+    assert (result["status"], result["healthStatus"]) == ("success", "healthy")
+    assert (result["versionTag"], result["commitSha"]) == ("v1", "1111111")
+    assert result["commitMessage"] == "feat: novidade"
+    assert (result["appName"], result["serverName"]) == ("portal", "vps-01")
+    assert result["triggeredBy"] == "admin@example.com"
+    service = vps.running("portal-staging")
+    assert service["image"] == f"ghcr.io/terabits/portal:{SHA_1}"
+    assert service["ports"] == ["127.0.0.1:20000:3000"]
+    env = await environment(app_id)
+    assert (env["currentVersion"], env["healthStatus"]) == ("v1 (1111111)", "healthy")
+    assert env["lastDeployAt"]
+    log = await session.scalar(select(AuditLog).where(AuditLog.action == "deploy"))
+    assert (log.actor, log.target) == ("admin@example.com", "portal (staging)")
+
+
+async def test_first_connection_records_the_server_identity(app_id, deploy, vps, session):
+    await deploy(app_id)
+
+    server = await session.get(VpsServer, vps.server_id, populate_existing=True)
+    assert server.host_key_fingerprint.startswith("SHA256:")
+
+
+async def test_variables_reach_the_container_intact_and_stay_out_of_the_logs(
+    app_id, deploy, client, headers, vps
+):
+    url = f"/apps/{app_id}/envs/staging/vars"
+    await client.post(url, headers=headers["admin"], json={"key": "SENHA", "value": TRICKY})
+    await client.post(
+        url, headers=headers["admin"], json={"key": "MODO", "value": "teste", "isSecret": False}
+    )
+
+    result = await deploy(app_id)
+
+    # O Compose troca $$ por $; qualquer outro caractere chega como está.
+    received = {
+        key: value.replace("$$", "$")
+        for key, value in vps.running("portal-staging")["environment"].items()
+    }
+    assert received == {"SENHA": TRICKY, "MODO": "teste"}
+    assert "aspas" not in str(result["logs"])
+    compose_file = vps.home / ".aponti/portal-staging/compose.yaml"
+    assert stat.S_IMODE(compose_file.stat().st_mode) == 0o600
+
+
+async def test_github_token_is_used_without_leaving_traces(app_id, deploy, vps):
+    result = await deploy(app_id)
+
+    assert vps.read("login-password") == TOKEN
+    assert not Path(vps.read("login-config").strip()).exists()
+    assert TOKEN not in vps.read("docker-calls")  # argumentos aparecem no `ps` da VPS
+    assert TOKEN not in str(result["logs"])
+
+
+async def test_health_check_looks_like_a_real_request(app_id, deploy, vps):
+    await deploy(app_id)
+
+    call = vps.read("curl-calls")
+    assert "http://127.0.0.1:20000/health" in call
+    assert "Host: portal-staging.example.com" in call
+
+
+async def test_unhealthy_version_is_replaced_by_the_previous_one(
+    app_id, deploy, environment, vps, repository
+):
+    await deploy(app_id)
+    repository.sha = SHA_2
+    vps.write("unhealthy", SHA_2 + "\n")
+    vps.write("container-output", "ERRO: faltou configurar X\n")
+
+    result = await deploy(app_id)
+
+    assert (result["status"], result["healthStatus"]) == ("failed", "unhealthy")
+    assert any("faltou configurar X" in line for line in result["logs"])
+    assert vps.running("portal-staging")["image"].endswith(SHA_1)
+    env = await environment(app_id)
+    assert (env["currentVersion"], env["healthStatus"]) == ("v1 (1111111)", "healthy")
+
+
+async def test_unhealthy_first_version_is_removed(app_id, deploy, environment, vps):
+    vps.write("unhealthy", SHA_1 + "\n")
+
+    result = await deploy(app_id)
+
+    assert result["status"] == "failed"
+    assert vps.running("portal-staging") is None
+    env = await environment(app_id)
+    assert (env["currentVersion"], env["healthStatus"]) == (None, "unknown")
+
+
+async def test_missing_image_does_not_touch_the_running_version(
+    app_id, deploy, environment, vps, repository
+):
+    await deploy(app_id)
+    repository.sha = SHA_2
+    vps.write("registry-down")
+    vps.write("docker-calls")
+
+    result = await deploy(app_id)
+
+    assert (result["status"], result["healthStatus"]) == ("failed", "unknown")
+    assert any("manifest unknown" in line for line in result["logs"])
+    assert " up " not in vps.read("docker-calls")
+    assert (await environment(app_id))["healthStatus"] == "healthy"
+
+
+async def test_unreachable_server_fails_with_the_reason(app_id, deploy, vps):
+    await vps.stop()
+
+    result = await deploy(app_id)
+
+    assert result["status"] == "failed"
+    assert any("conectar" in line for line in result["logs"])
+
+
+async def test_unexpected_error_does_not_leave_the_deploy_running(app_id, deploy, monkeypatch):
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("detalhe interno")
+
+    monkeypatch.setattr(deployer, "switch_script", explode)
+
+    result = await deploy(app_id)
+
+    assert result["status"] == "failed"
+    assert "detalhe interno" not in str(result["logs"])
+
+
+async def test_logs_are_visible_while_it_runs_and_a_second_deploy_waits(
+    app_id, create_app, deploy, client, headers, vps
+):
+    other_app = await create_app(name="outra")
+    vps.write("hold")
+    first = asyncio.create_task(deploy(app_id))
+    try:
+        async with asyncio.timeout(10):
+            while "pull --quiet" not in vps.read("docker-calls"):
+                await asyncio.sleep(0.02)
+        listed = await client.get(f"/deployments?app_id={app_id}", headers=headers["viewer"])
+        second = await client.post(
+            f"/apps/{app_id}/deploy", headers=headers["admin"], json={"environment": "staging"}
+        )
+    finally:
+        (vps.home / "hold").unlink()
+
+    (running,) = listed.json()
+    assert running["status"] == "running"
+    assert running["logs"]
+    assert second.status_code == 409
+    assert (await first)["status"] == "success"
+    assert (await deploy(other_app))["status"] == "success"
+
+
+@pytest.mark.parametrize(
+    ("role", "environment", "expected"),
+    [("developer", "staging", 202), ("developer", "prod", 403), ("viewer", "dev", 403)],
+)
+async def test_who_can_deploy(client, headers, create_app, repository, role, environment, expected):
+    app_id = await create_app(environment=environment)
+
+    response = await client.post(
+        f"/apps/{app_id}/deploy", headers=headers[role], json={"environment": environment}
+    )
+
+    assert response.status_code == expected
+
+
+async def test_invalid_requests_do_not_create_deployments(
+    app_id, client, headers, repository, session
+):
+    async def status(app=app_id, **body):
+        response = await client.post(f"/apps/{app}/deploy", headers=headers["admin"], json=body)
+        return response.status_code
+
+    assert await status(app="x", environment="staging") == 404
+    assert await status(environment="dev") == 404
+    assert await status(environment="staging", server_id="x") == 422
+    repository.failure = httpx.Response(422)  # o GitHub responde assim a uma branch inexistente
+    assert await status(environment="staging") == 422
+    repository.failure = httpx.Response(503)
+    assert await status(environment="staging") == 502
+    assert (await session.scalars(select(Deployment))).all() == []
+
+
+# --- Portas e troca de VPS ---
+
+
+async def test_each_app_gets_its_own_port_and_keeps_it(create_app, deploy, vps, repository):
+    vps.write("listening", "LISTEN 0 4096 127.0.0.1:20000 0.0.0.0:*\nLISTEN 0 128 [::]:20002 *:*\n")
+    first, second = await create_app("um"), await create_app("dois")
+
+    await deploy(first)
+    await deploy(second)
+    await deploy(first)
+
+    assert vps.running("um-staging")["ports"] == ["127.0.0.1:20001:3000"]
+    assert vps.running("dois-staging")["ports"] == ["127.0.0.1:20003:3000"]
+
+
+async def test_simultaneous_first_deploys_get_different_ports(create_app, deploy, vps, repository):
+    apps = [await create_app(name) for name in ("um", "dois", "tres")]
+
+    results = await asyncio.gather(*(deploy(app) for app in apps))
+
+    assert [result["status"] for result in results] == ["success"] * 3
+    ports = {vps.running(f"{name}-staging")["ports"][0] for name in ("um", "dois", "tres")}
+    assert len(ports) == 3
+
+
+async def test_deploy_to_another_server(app_id, deploy, environment, add_vps, vps):
+    await deploy(app_id)
+    other, other_id = await add_vps("vps-02")
+
+    result = await deploy(app_id, server_id=other_id)
+
+    assert (result["status"], result["serverName"]) == ("success", "vps-02")
+    assert other.running("portal-staging")
+    assert vps.running("portal-staging")  # o domínio ainda aponta para ela
+    assert any("vps-01" in line for line in result["logs"])
+    assert (await environment(app_id))["serverId"] == other_id
+
+
+async def test_failed_move_keeps_the_original_server(app_id, deploy, environment, add_vps, vps):
+    await deploy(app_id)
+    other, other_id = await add_vps("vps-02")
+    other.write("unhealthy", SHA_1 + "\n")
+
+    await deploy(app_id, server_id=other_id)
+
+    env = await environment(app_id)
+    assert (env["serverId"], env["healthStatus"]) == (vps.server_id, "healthy")
+
+
+# --- Rollback ---
+
+
+async def test_rollback_restores_a_previous_version(
+    app_id, deploy, environment, client, headers, vps, repository, session
+):
+    first = await deploy(app_id)
+    repository.sha = SHA_2
+    await deploy(app_id)
+    vps.write("registry-down")  # a imagem já está na VPS
+
+    response = await client.post(
+        f"/deployments/{first['id']}/rollback", headers=headers["developer"]
+    )
+    result = await read(client, headers, response.json()["id"])
+
+    assert response.status_code == 202
+    assert result["id"] != first["id"]
+    assert (result["status"], result["versionTag"]) == ("rolled_back", "v1")
+    assert vps.running("portal-staging")["image"].endswith(SHA_1)
+    assert (await environment(app_id))["currentVersion"] == "v1 (1111111)"
+    assert await session.scalar(select(AuditLog).where(AuditLog.action == "rollback"))
+
+
+async def test_next_deploy_after_rollback_gets_a_new_version(app_id, deploy, client, headers):
+    first = await deploy(app_id)
+    await client.post(f"/deployments/{first['id']}/rollback", headers=headers["admin"])
+
+    assert (await deploy(app_id))["versionTag"] == "v2"
+
+
+async def test_only_successful_deploys_can_be_restored(app_id, deploy, client, headers, vps):
+    vps.write("unhealthy", SHA_1 + "\n")
+    failed = await deploy(app_id)
+
+    response = await client.post(f"/deployments/{failed['id']}/rollback", headers=headers["admin"])
+
+    assert response.status_code == 409
+
+
+async def test_developer_cannot_roll_back_prod(create_app, deploy, client, headers, repository):
+    app_id = await create_app(environment="prod")
+    first = await deploy(app_id, environment="prod")
+
+    response = await client.post(
+        f"/deployments/{first['id']}/rollback", headers=headers["developer"]
+    )
+
+    assert response.status_code == 403
+
+
+async def test_unknown_deployment_returns_404(client, headers):
+    rollback = await client.post("/deployments/x/rollback", headers=headers["admin"])
+    logs = await client.get("/deployments/x/logs", headers=headers["admin"])
+
+    assert (rollback.status_code, logs.status_code) == (404, 404)
+
+
+# --- Logs, reinício da API e auditoria ---
+
+
+async def test_container_logs_hide_secrets(app_id, deploy, client, headers, vps):
+    url = f"/apps/{app_id}/envs/staging/vars"
+    await client.post(url, headers=headers["admin"], json={"key": "K", "value": "super-segredo"})
+    result = await deploy(app_id)
+    vps.write("container-output", "pronto\nchave=super-segredo\n")
+
+    response = await client.get(
+        f"/deployments/{result['id']}/logs?container=true", headers=headers["viewer"]
+    )
+
+    assert response.json()["containerLogs"] == ["pronto", "chave=***"]
+    assert result["containerLogs"] is None
+
+
+async def test_container_logs_of_unreachable_server(app_id, deploy, client, headers, vps):
+    result = await deploy(app_id)
+    await vps.stop()
+
+    response = await client.get(
+        f"/deployments/{result['id']}/logs?container=true", headers=headers["viewer"]
+    )
+
+    assert response.status_code == 502
+
+
+async def test_restart_closes_interrupted_deploys(
+    app_id, deploy, client, headers, session, session_factory, monkeypatch
+):
+    async def crash(*_args, **_kwargs):
+        """A API cai antes de o deploy começar."""
+
+    with monkeypatch.context() as patch:
+        patch.setattr(deploy_service, "execute", crash)
+        interrupted = await deploy(app_id)
+    assert interrupted["status"] == "running"
+
+    monkeypatch.setattr(main, "SessionLocal", session_factory)
+    monkeypatch.setattr(settings, "admin_email", "")
+    async with main.app.router.lifespan_context(main.app):
+        pass
+
+    closed = await read(client, headers, interrupted["id"])
+    assert closed["status"] == DeployStatus.FAILED
+    assert "reiniciou" in closed["logs"][-1]
+    assert (await deploy(app_id))["status"] == "success"
+
+
+async def test_audit_log_lists_newest_first(app_id, deploy, client, headers):
+    await deploy(app_id)
+
+    everything = await client.get("/audit-logs", headers=headers["viewer"])
+    newest = await client.get("/audit-logs?limit=1", headers=headers["viewer"])
+
+    assert [log["action"] for log in everything.json()] == ["deploy", "app_create"]
+    assert newest.json() == everything.json()[:1]
+    assert set(newest.json()[0]) == {"id", "timestamp", "actor", "action", "target", "details"}
+    assert (await client.get("/audit-logs")).status_code == 401

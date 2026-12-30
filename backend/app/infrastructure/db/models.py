@@ -4,7 +4,17 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import JSON, Enum, ForeignKey, MetaData, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Enum,
+    ForeignKey,
+    Index,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.domain.enums import (
@@ -185,6 +195,20 @@ class AppEnvironment(Base):
     server: Mapped[VpsServer] = relationship()
 
 
+class ServerPort(Base):
+    """Porta da VPS reservada para um ambiente. O container só a expõe em 127.0.0.1."""
+
+    __tablename__ = "server_ports"
+    __table_args__ = (UniqueConstraint("app_id", "environment", "server_id"),)
+
+    server_id: Mapped[str] = mapped_column(
+        ForeignKey("vps_servers.id", ondelete="CASCADE"), primary_key=True
+    )
+    port: Mapped[int] = mapped_column(primary_key=True)
+    app_id: Mapped[str] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"))
+    environment: Mapped[EnvironmentName] = mapped_column(_enum(EnvironmentName, "environment"))
+
+
 class EnvVar(Base):
     __tablename__ = "env_vars"
     __table_args__ = (UniqueConstraint("app_id", "environment", "key"),)
@@ -201,6 +225,17 @@ class EnvVar(Base):
 
 class Deployment(Base):
     __tablename__ = "deployments"
+    # Garante no banco um único deploy em andamento por ambiente.
+    __table_args__ = (
+        Index(
+            "uq_deployments_running",
+            "app_id",
+            "environment",
+            unique=True,
+            sqlite_where=text("status = 'running'"),
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
     app_id: Mapped[str] = mapped_column(
@@ -223,6 +258,12 @@ class Deployment(Base):
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, index=True)
     duration_seconds: Mapped[int | None]
     logs: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+    app: Mapped[Application] = relationship(lazy="joined")
+
+    @property
+    def app_name(self) -> str:
+        return self.app.name
 
 
 class AuditLog(Base):

@@ -67,6 +67,16 @@ Cadastre em `POST /api/v1/servers` um usuário com acesso ao Docker e uma chave 
 
 Na primeira conexão, a API grava a identidade do servidor (`hostKeyFingerprint`). Se ela mudar, a conexão é recusada. Confira a impressão digital com `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` na VPS.
 
+## 🚀 Deploy
+
+`POST /api/v1/apps/{id}/deploy` com `{"environment": "staging"}` publica o último commit da branch do ambiente. A resposta vem na hora; acompanhe em `GET /api/v1/deployments/{id}/logs`.
+
+- **Imagem:** o pipeline do repositório precisa publicar `ghcr.io/<org>/<repo>:<sha completo do commit>`.
+- **VPS:** precisa de Docker com o plugin Compose, `curl` e um usuário SSH com acesso ao Docker.
+- **Health check:** a aplicação tem cerca de 1 minuto para responder `200` no caminho configurado. Senão, a versão anterior é restaurada.
+- **Rollback:** `POST /api/v1/deployments/{id}/rollback` volta para a versão daquele deploy, com as variáveis atuais.
+- **Processo único:** rode a API com um só worker. Ao iniciar, ela marca como falhos os deploys que estavam em andamento.
+
 ## 🗄️ Migrations
 
 Depois de alterar `app/infrastructure/db/models.py`, gere a migration e revise o arquivo antes do commit:

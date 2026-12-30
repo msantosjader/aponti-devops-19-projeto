@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.core.config import settings
 from app.domain.enums import UserRole
 from app.infrastructure.db.models import User
-from app.infrastructure.db.session import build_engine, get_session
+from app.infrastructure.db.session import build_engine, get_session, get_session_factory
 from app.infrastructure.security.jwt import create_access_token
 from app.main import app
 
@@ -74,6 +74,7 @@ async def client(session_factory, monkeypatch):
             yield db_session
 
     app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://api.example.com/api/v1"
     ) as http_client:

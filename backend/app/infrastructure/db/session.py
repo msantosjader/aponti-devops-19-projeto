@@ -28,6 +28,11 @@ engine = build_engine(settings.database_url)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    """Dependency para tarefas em segundo plano, que duram mais que a requisição."""
+    return SessionLocal
+
+
 async def get_session() -> AsyncIterator[AsyncSession]:
     """Dependency do FastAPI: uma sessão por requisição."""
     async with SessionLocal() as session:

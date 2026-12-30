@@ -16,6 +16,7 @@ from pydantic import (
 from pydantic.alias_generators import to_camel
 
 from app.domain.enums import (
+    DeployStatus,
     EnvironmentName,
     HealthStatus,
     IntegrationStatus,
@@ -301,3 +302,39 @@ class EnvVarResponse(CamelModel):
     value: str
     is_secret: bool
     updated_at: datetime
+
+
+class DeployRequest(CamelModel):
+    environment: EnvironmentName
+    # Sem valor, usa a VPS atual do ambiente.
+    server_id: str | None = None
+
+
+class DeploymentResponse(CamelModel):
+    id: str
+    app_id: str
+    app_name: str
+    environment: EnvironmentName
+    server_name: str
+    version_tag: str
+    commit_sha: Annotated[str, AfterValidator(lambda sha: sha[:7])]
+    commit_message: str
+    status: DeployStatus
+    health_status: HealthStatus
+    triggered_by: str
+    started_at: datetime
+    duration_seconds: int | None  # None enquanto está em andamento
+    logs: list[str]
+
+
+class DeploymentLogsResponse(DeploymentResponse):
+    container_logs: list[str] | None = None
+
+
+class AuditLogResponse(CamelModel):
+    id: str
+    timestamp: datetime
+    actor: str
+    action: str
+    target: str
+    details: str

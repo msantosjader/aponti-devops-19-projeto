@@ -28,6 +28,12 @@ class Repository:
     branches: list[str]
 
 
+@dataclass(frozen=True)
+class Commit:
+    sha: str
+    message: str  # só a primeira linha
+
+
 def build_transport() -> httpx.AsyncBaseTransport | None:
     """Ponto de troca nos testes; None usa a rede."""
     return None
@@ -81,6 +87,10 @@ class GitHubClient:
         active.sort(key=lambda repo: repo["full_name"].lower())
         return list(await asyncio.gather(*(self._with_branches(repo) for repo in active)))
 
+    async def get_last_commit(self, repo_full_name: str, branch: str) -> Commit:
+        body = (await self._get(f"/repos/{repo_full_name}/commits/{branch}")).json()
+        return Commit(sha=body["sha"], message=body["commit"]["message"].partition("\n")[0])
+
     async def _with_branches(self, repo: dict[str, Any]) -> Repository:
         branches = await self._get_all(f"/repos/{repo['full_name']}/branches")
         return Repository(
@@ -109,7 +119,7 @@ class GitHubClient:
                 return response
             case 401:
                 raise GitHubTokenRejectedError("O GitHub recusou o token.")
-            case 404:
+            case 404 | 422:  # 422: a branch pedida não existe
                 raise GitHubNotFoundError("Não encontrado no GitHub.")
             case status:
                 raise GitHubError(f"O GitHub respondeu com erro (HTTP {status}).")

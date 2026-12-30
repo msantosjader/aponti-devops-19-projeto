@@ -1,9 +1,12 @@
-from collections.abc import Iterator
-from contextlib import contextmanager
+from fastapi import APIRouter, status
 
-from fastapi import APIRouter, HTTPException, status
-
-from app.api.v1.deps import CurrentUserDep, DeveloperDep, SessionDep
+from app.api.v1.deps import (
+    CurrentUserDep,
+    DeveloperDep,
+    SessionDep,
+    check_environment_permission,
+)
+from app.api.v1.errors import http_errors
 from app.api.v1.schemas import (
     SECRET_MASK,
     AppCreate,
@@ -13,35 +16,10 @@ from app.api.v1.schemas import (
     EnvVarSave,
 )
 from app.domain.enums import EnvironmentName
-from app.domain.permissions import can_change_environment
-from app.infrastructure.db.models import EnvVar, User
+from app.infrastructure.db.models import EnvVar
 from app.services import app_service
-from app.services.github_service import IntegrationNotConfiguredError
 
 router = APIRouter(prefix="/apps", tags=["Aplicações"])
-
-
-def _check_permission(user: User, environment: EnvironmentName) -> None:
-    if not can_change_environment(user.role, environment):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, f"Seu perfil não pode alterar o ambiente {environment}."
-        )
-
-
-@contextmanager
-def _http_errors() -> Iterator[None]:
-    try:
-        yield
-    except app_service.NotFoundError as exc:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from None
-    except app_service.ConflictError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
-    except app_service.InvalidAppError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
-    except IntegrationNotConfiguredError:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Configure a integração com o GitHub antes."
-        ) from None
 
 
 def _to_config(request: AppEnvironmentCreate) -> app_service.EnvironmentConfig:
@@ -70,8 +48,8 @@ async def list_apps(session: SessionDep, _user: CurrentUserDep):
 @router.post("", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
 async def create_app(request: AppCreate, session: SessionDep, user: DeveloperDep):
     """Cadastra a aplicação com o primeiro ambiente."""
-    _check_permission(user, request.environment)
-    with _http_errors():
+    check_environment_permission(user, request.environment)
+    with http_errors():
         return await app_service.create_app(
             session,
             name=request.name,
@@ -84,7 +62,7 @@ async def create_app(request: AppCreate, session: SessionDep, user: DeveloperDep
 
 @router.get("/{app_id}", response_model=ApplicationResponse)
 async def get_app(app_id: str, session: SessionDep, _user: CurrentUserDep):
-    with _http_errors():
+    with http_errors():
         return await app_service.get_app(session, app_id)
 
 
@@ -94,8 +72,8 @@ async def get_app(app_id: str, session: SessionDep, _user: CurrentUserDep):
 async def add_environment(
     app_id: str, request: AppEnvironmentCreate, session: SessionDep, user: DeveloperDep
 ):
-    _check_permission(user, request.environment)
-    with _http_errors():
+    check_environment_permission(user, request.environment)
+    with http_errors():
         return await app_service.add_environment(
             session, app_id, _to_config(request), actor=user.email
         )
@@ -106,7 +84,7 @@ async def list_env_vars(
     app_id: str, environment: EnvironmentName, session: SessionDep, _user: CurrentUserDep
 ) -> list[EnvVarResponse]:
     """Variáveis do ambiente. O valor das secretas vem sempre mascarado."""
-    with _http_errors():
+    with http_errors():
         env_vars = await app_service.list_env_vars(session, app_id, environment)
     return [_to_response(env_var) for env_var in env_vars]
 
@@ -120,8 +98,8 @@ async def save_env_var(
     user: DeveloperDep,
 ) -> EnvVarResponse:
     """Cria a variável ou substitui o valor, se a chave já existir. Vale no próximo deploy."""
-    _check_permission(user, environment)
-    with _http_errors():
+    check_environment_permission(user, environment)
+    with http_errors():
         env_var = await app_service.save_env_var(
             session,
             app_id,
@@ -142,6 +120,6 @@ async def delete_env_var(
     session: SessionDep,
     user: DeveloperDep,
 ) -> None:
-    _check_permission(user, environment)
-    with _http_errors():
+    check_environment_permission(user, environment)
+    with http_errors():
         await app_service.delete_env_var(session, app_id, environment, var_id, actor=user.email)
