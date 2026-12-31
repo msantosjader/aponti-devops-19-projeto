@@ -6,6 +6,8 @@ O projeto utiliza uma arquitetura separada por responsabilidades, mantendo front
 
 O objetivo é permitir que usuários solicitem operações de infraestrutura por meio de uma interface conversacional, com validação, aprovação e execução controlada das automações.
 
+> **Teste local rápido:** veja o guia passo a passo em [`docs/teste-local.md`](docs/teste-local.md) (Mailpit, `backend/.env`, frontend, VPS simulada no Docker e OpenTofu).
+
 ---
 
 ## 📌 Status do projeto

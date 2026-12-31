@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import apontiMark from '../assets/aponti-mark.svg';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { errorMessage } from '../services/apiClient';
 import { platformService } from '../services/platformService';
 import type { AuthUser } from '../types/domain';
@@ -123,21 +124,24 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
       {/* Left: Passwordless Magic Link Auth */}
       <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center px-6 py-12 sm:px-12 lg:px-16 bg-[#070c18] border-r border-blue-950/80 shadow-[12px_0_40px_-14px_rgba(0,0,0,0.9)]">
         <div className="w-full max-w-md mx-auto">
-          <div className="flex items-center gap-3 mb-10">
-            <img
-              src={apontiMark}
-              alt=""
-              aria-hidden="true"
-              className="w-9 h-9 rounded-lg shrink-0 shadow-[0_8px_20px_-4px_rgba(37,99,235,0.7)]"
-            />
-            <div>
-              <div className="font-display text-base font-bold tracking-tight text-white">
-                Trilho
-              </div>
-              <div className="text-xs text-slate-400">
-                Aponti DevOps · Turma 19 · Cliente: Terabits
+          <div className="flex items-center justify-between gap-3 mb-10">
+            <div className="flex items-center gap-3 min-w-0">
+              <img
+                src={apontiMark}
+                alt=""
+                aria-hidden="true"
+                className="w-9 h-9 rounded-lg shrink-0 shadow-[0_8px_20px_-4px_rgba(37,99,235,0.7)]"
+              />
+              <div className="min-w-0">
+                <div className="font-display text-base font-bold tracking-tight text-white">
+                  Trilho
+                </div>
+                <div className="text-xs text-slate-400">
+                  Aponti DevOps · Turma 19 · Cliente: Terabits
+                </div>
               </div>
             </div>
+            <ThemeToggle />
           </div>
 
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
