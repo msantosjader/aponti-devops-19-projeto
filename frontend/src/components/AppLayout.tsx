@@ -1,7 +1,9 @@
 import {
   Activity,
+  BookOpen,
   Box,
   ChevronRight,
+  ExternalLink,
   FileText,
   KeyRound,
   LogOut,
@@ -172,6 +174,19 @@ export function AppLayout({ user, onLogout }: AppLayoutProps) {
           </div>
         </div>
         <div className="font-mono text-[11px] text-slate-500 truncate">{user.email}</div>
+
+        <a
+          href="https://github.com/msantosjader/aponti-devops-19-projeto#readme"
+          target="_blank"
+          rel="noreferrer"
+          className="w-full inline-flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-900/80 rounded-lg transition-colors whitespace-nowrap"
+        >
+          <span className="inline-flex items-center gap-2">
+            <BookOpen size={14} aria-hidden="true" />
+            <span>Documentação</span>
+          </span>
+          <ExternalLink size={12} className="text-slate-500" aria-hidden="true" />
+        </a>
 
         <button
           type="button"

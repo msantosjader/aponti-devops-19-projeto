@@ -29,6 +29,9 @@ export function ServersPage({ user }: ServersPageProps) {
   const [loading, setLoading] = useState(true);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testingAll, setTestingAll] = useState(false);
+  const [testingProgress, setTestingProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  );
   const [statusFilter, setStatusFilter] = useState<ServerFilter>('all');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
 
@@ -78,9 +81,16 @@ export function ServersPage({ user }: ServersPageProps) {
 
   const handleTestAll = async () => {
     setTestingAll(true);
+    setTestingProgress({ done: 0, total: servers.length });
     setFeedback(null);
+    let done = 0;
     const results = await Promise.allSettled(
-      servers.map((s) => platformService.testServerConnection(s.id)),
+      servers.map((s) =>
+        platformService.testServerConnection(s.id).finally(() => {
+          done += 1;
+          setTestingProgress({ done, total: servers.length });
+        }),
+      ),
     );
     const online = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'online');
     await loadServers();
@@ -89,6 +99,7 @@ export function ServersPage({ user }: ServersPageProps) {
       text: `${online.length} de ${results.length} servidores responderam ao teste SSH.`,
     });
     setTestingAll(false);
+    setTestingProgress(null);
   };
 
   const handleSaved = (saved: VpsServer) => {
@@ -140,7 +151,13 @@ export function ServersPage({ user }: ServersPageProps) {
                 className={testingAll ? 'animate-spin' : ''}
                 aria-hidden="true"
               />
-              <span>{testingAll ? 'Validando frota...' : 'Testar todas'}</span>
+              <span>
+                {testingAll
+                  ? testingProgress
+                    ? `Testando ${testingProgress.done}/${testingProgress.total}...`
+                    : 'Validando frota...'
+                  : 'Testar todas'}
+              </span>
             </button>
           )}
           {canCreateServer(user.role) && (

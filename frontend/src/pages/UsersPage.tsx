@@ -66,7 +66,7 @@ export function UsersPage({ user }: UsersPageProps) {
       <div className="p-8 rounded-xl border border-amber-500/35 bg-amber-950/35 space-y-2 max-w-xl">
         <div className="flex items-center gap-2 text-amber-300 font-semibold text-sm">
           <ShieldAlert size={18} aria-hidden="true" />
-          <span>Acesso restrito a administradores (RBAC)</span>
+          <span>Acesso restrito a administradores</span>
         </div>
         <p className="text-xs text-amber-200/80 leading-relaxed">
           Seu perfil atual ({getRoleLabel(user.role)}) não possui permissão para gerenciar contas
@@ -115,7 +115,7 @@ export function UsersPage({ user }: UsersPageProps) {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-white">
-            Usuários & Controle de Acesso (RBAC)
+            Usuários e Permissões por Perfil
           </h1>
           <p className="mt-1 text-sm text-slate-400">
             Só quem está ativo nesta lista recebe o link de acesso.
@@ -146,7 +146,7 @@ export function UsersPage({ user }: UsersPageProps) {
                   <th className="py-3 px-5">Colaborador</th>
                   <th className="py-3 px-4">Contato</th>
                   <th className="py-3 px-4">Cargo</th>
-                  <th className="py-3 px-4">Perfil RBAC</th>
+                  <th className="py-3 px-4">Perfil</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Último Login</th>
                   <th className="py-3 px-5 text-right">Ações</th>

@@ -54,7 +54,7 @@ export function AuditPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `aponti-auditoria-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `trilho-auditoria-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -67,8 +67,7 @@ export function AuditPage() {
             Trilha de Auditoria
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Registro imutável de acessos, alterações de segredos, testes SSH, deploys e rollbacks
-            (RF08).
+            Registro imutável de acessos, alterações de segredos, testes SSH, deploys e rollbacks.
           </p>
         </div>
 
@@ -123,8 +122,20 @@ export function AuditPage() {
         {loading ? (
           <div className="h-64 animate-pulse" />
         ) : filtered.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-400">
-            Nenhum evento de auditoria encontrado para os filtros selecionados.
+          <div className="p-10 text-center space-y-3 text-xs text-slate-400">
+            <p>Nenhum evento de auditoria encontrado para os filtros selecionados.</p>
+            {(query.trim() !== '' || actionFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setActionFilter('all');
+                }}
+                className="px-3 py-1.5 text-xs font-medium text-blue-300 bg-blue-950/50 hover:bg-blue-900/60 border border-blue-800/70 rounded-lg transition-colors"
+              >
+                Limpar filtros
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

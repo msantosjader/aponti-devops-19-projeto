@@ -98,7 +98,7 @@ export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
         id: 'nav-users',
         group: 'Navegação',
         label: 'Usuários & Acessos',
-        detail: 'Gestão de perfis RBAC',
+        detail: 'Gestão de permissões por perfil',
         action: () => go('/users'),
       });
     }
@@ -107,7 +107,7 @@ export function CommandPalette({ open, onClose, user }: CommandPaletteProps) {
         id: 'nav-integrations',
         group: 'Navegação',
         label: 'Integrações GitHub',
-        detail: 'Organização e PAT GHCR',
+        detail: 'Organização e token do GitHub/GHCR',
         action: () => go('/integrations'),
       });
     }
