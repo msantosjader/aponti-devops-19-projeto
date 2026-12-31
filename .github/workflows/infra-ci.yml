@@ -1,0 +1,47 @@
+name: Infra CI (Terraform)
+
+on:
+  push:
+    branches: [main, staging, develop, 'develop/**']
+    paths:
+      - 'infra/**'
+      - '.github/workflows/infra-ci.yml'
+  pull_request:
+    paths:
+      - 'infra/**'
+      - '.github/workflows/infra-ci.yml'
+
+# Menor privilégio: o job só precisa ler o código.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform:
+    name: Formato e validação
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TERRAFORM_IMAGE: hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: terraform fmt
+        run: docker run --rm -v "$PWD/infra/terraform:/w:ro" "$TERRAFORM_IMAGE" -chdir=/w fmt -check -recursive -diff
+
+      - name: terraform validate
+        if: ${{ !cancelled() }}
+        run: |
+          docker run --rm -v "$PWD/infra/terraform:/w:ro" -e TF_DATA_DIR=/tmp/tf --entrypoint sh \
+            "$TERRAFORM_IMAGE" -c 'cd /w && terraform init -backend=false && terraform validate'
+
+      # O ShellCheck já vem instalado no runner.
+      - name: ShellCheck
+        if: ${{ !cancelled() }}
+        run: shellcheck infra/terraform/scripts/*.sh
