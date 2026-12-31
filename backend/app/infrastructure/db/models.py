@@ -4,10 +4,21 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import JSON, Enum, ForeignKey, MetaData, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Enum,
+    ForeignKey,
+    Index,
+    MetaData,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.domain.enums import (
+    CiStatus,
     DeployStatus,
     EnvironmentName,
     HealthStatus,
@@ -115,6 +126,9 @@ class VpsServer(Base):
     ssh_port: Mapped[int] = mapped_column(default=22)
     ssh_user: Mapped[str] = mapped_column(String(64))
     ssh_private_key_encrypted: Mapped[str] = mapped_column(Text)
+    # Identidade gravada na primeira conexão e exigida nas seguintes.
+    host_key: Mapped[str | None] = mapped_column(Text)
+    host_key_fingerprint: Mapped[str | None] = mapped_column(String(100))
     provider: Mapped[ServerProvider] = mapped_column(
         _enum(ServerProvider, "provider"), default=ServerProvider.VPS_PROPRIA
     )
@@ -136,6 +150,7 @@ class VpsServer(Base):
     security_updates: Mapped[int | None]
     reboot_required: Mapped[bool | None]
     last_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    last_error: Mapped[str | None] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
 
@@ -150,8 +165,14 @@ class Application(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
 
     environments: Mapped[list["AppEnvironment"]] = relationship(
-        cascade="all, delete-orphan", passive_deletes=True
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="AppEnvironment.environment",
     )
+
+
+DOMAIN_ERROR_LENGTH = 500
 
 
 class AppEnvironment(Base):
@@ -165,7 +186,8 @@ class AppEnvironment(Base):
         ForeignKey("vps_servers.id", ondelete="RESTRICT"), index=True
     )
     branch: Mapped[str] = mapped_column(String(255))
-    domain: Mapped[str] = mapped_column(String(253))
+    domain: Mapped[str] = mapped_column(String(253), unique=True)
+    # Porta em que a aplicação escuta dentro do container.
     port: Mapped[int]
     health_path: Mapped[str] = mapped_column(String(255), default="/health")
     health_status: Mapped[HealthStatus] = mapped_column(
@@ -173,8 +195,26 @@ class AppEnvironment(Base):
     )
     current_version: Mapped[str | None] = mapped_column(String(128))
     last_deploy_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # Domínio que está no Nginx; difere de `domain` até o próximo deploy depois de uma edição.
+    published_domain: Mapped[str | None] = mapped_column(String(253))
+    # Por que a última publicação do domínio falhou; None se deu certo.
+    domain_error: Mapped[str | None] = mapped_column(String(DOMAIN_ERROR_LENGTH))
 
     server: Mapped[VpsServer] = relationship()
+
+
+class ServerPort(Base):
+    """Porta da VPS reservada para um ambiente. O container só a expõe em 127.0.0.1."""
+
+    __tablename__ = "server_ports"
+    __table_args__ = (UniqueConstraint("app_id", "environment", "server_id"),)
+
+    server_id: Mapped[str] = mapped_column(
+        ForeignKey("vps_servers.id", ondelete="CASCADE"), primary_key=True
+    )
+    port: Mapped[int] = mapped_column(primary_key=True)
+    app_id: Mapped[str] = mapped_column(ForeignKey("applications.id", ondelete="CASCADE"))
+    environment: Mapped[EnvironmentName] = mapped_column(_enum(EnvironmentName, "environment"))
 
 
 class EnvVar(Base):
@@ -193,6 +233,17 @@ class EnvVar(Base):
 
 class Deployment(Base):
     __tablename__ = "deployments"
+    # Garante no banco um único deploy em andamento por ambiente.
+    __table_args__ = (
+        Index(
+            "uq_deployments_running",
+            "app_id",
+            "environment",
+            unique=True,
+            sqlite_where=text("status = 'running'"),
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
     app_id: Mapped[str] = mapped_column(
@@ -211,10 +262,18 @@ class Deployment(Base):
     health_status: Mapped[HealthStatus] = mapped_column(
         _enum(HealthStatus, "health_status"), default=HealthStatus.UNKNOWN
     )
+    # Resultado do CI quando o deploy começou; None em rollbacks, que não o consultam.
+    ci_status: Mapped[CiStatus | None] = mapped_column(_enum(CiStatus, "ci_status"))
     triggered_by: Mapped[str] = mapped_column(String(254))
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, index=True)
     duration_seconds: Mapped[int | None]
     logs: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+    app: Mapped[Application] = relationship(lazy="joined")
+
+    @property
+    def app_name(self) -> str:
+        return self.app.name
 
 
 class AuditLog(Base):
