@@ -263,7 +263,7 @@ export function DeploysPage({ user }: DeploysPageProps) {
                       title={
                         canRollback(user.role, selectedDep.environment)
                           ? `Reverter para ${selectedDep.versionTag}`
-                          : 'Seu perfil RBAC não permite rollback neste ambiente'
+                          : 'Seu perfil não permite rollback neste ambiente'
                       }
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-45 disabled:cursor-not-allowed rounded-lg shadow-[0_6px_18px_-6px_rgba(37,99,235,0.65)] whitespace-nowrap shrink-0 self-start sm:self-auto"
                     >

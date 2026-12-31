@@ -3,8 +3,10 @@ import {
   ArrowRight,
   CheckCircle2,
   ClipboardList,
+  ExternalLink,
   GitBranch,
   KeyRound,
+  Loader2,
   Mail,
   RotateCcw,
   ShieldCheck,
@@ -164,9 +166,10 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
           )}
 
           {verifying ? (
-            <p role="status" className="mt-7 text-sm text-slate-300">
-              Validando o link de acesso...
-            </p>
+            <div role="status" className="mt-7 inline-flex items-center gap-2.5 text-sm text-slate-300">
+              <Loader2 size={16} className="animate-spin text-blue-400" aria-hidden="true" />
+              <span>Validando o link de acesso...</span>
+            </div>
           ) : sentMessage === null ? (
             <form onSubmit={handleRequestLink} className="mt-7 space-y-4" noValidate>
               <div>
@@ -190,6 +193,12 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
                     onChange={(e) => {
                       setEmail(e.target.value);
                       if (error) setError(null);
+                    }}
+                    onBlur={() => {
+                      if (email.trim()) {
+                        const validationError = validateEmail(email);
+                        if (validationError) setError(validationError);
+                      }
                     }}
                     placeholder="nome@terabits.com.br"
                     className="w-full pl-10 pr-3.5 py-2.5 text-sm input-dark rounded-lg"
@@ -244,37 +253,37 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
       </div>
 
       {/* Right: Product & CI/CD Overview */}
-      <div className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between p-12 xl:p-16 bg-[radial-gradient(ellipse_at_top_right,rgba(37,99,235,0.22),transparent_58%),linear-gradient(180deg,#050810_0%,#03050b_100%)]">
+      <div className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between p-8 xl:p-14 bg-[radial-gradient(ellipse_at_top_right,rgba(37,99,235,0.22),transparent_58%),linear-gradient(180deg,#050810_0%,#03050b_100%)]">
         <div className="max-w-2xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-blue-500/30 bg-blue-950/40 text-xs font-medium text-blue-300">
             <GitBranch size={13} aria-hidden="true" />
             <span>Deploy Docker em VPS Linux · CI/CD e segurança integrados</span>
           </div>
 
-          <h2 className="mt-5 font-display text-3xl xl:text-4xl font-bold tracking-tight text-white leading-tight">
+          <h2 className="mt-4 font-display text-3xl xl:text-4xl font-bold tracking-tight text-white leading-tight">
             Suba suas aplicações nas suas próprias VPS Linux, sem pagar por PaaS.
           </h2>
-          <p className="mt-4 text-sm text-slate-300 leading-relaxed max-w-xl">
+          <p className="mt-3 text-sm text-slate-300 leading-relaxed max-w-xl">
             Em vez de pagar por container, tráfego ou usuário em serviços como Render, Heroku ou
             Vercel, você gerencia tudo nas suas VPS com monitoramento SSH, segredos cifrados e
             rollback em 1 clique. O preparo inicial da VPS via OpenTofu (open source) é opcional.
           </p>
 
-          <dl className="mt-8 grid grid-cols-2 gap-3.5">
+          <dl className="mt-6 grid grid-cols-2 gap-3">
             {CAPABILITIES.map(({ icon: Icon, title, description }) => (
-              <div key={title} className="p-4 rounded-xl surface-card">
+              <div key={title} className="p-3.5 rounded-xl surface-card">
                 <dt className="text-sm font-semibold text-white flex items-center gap-2">
                   <Icon size={16} className="text-blue-400 shrink-0" aria-hidden="true" />
                   <span>{title}</span>
                 </dt>
-                <dd className="mt-1.5 text-xs text-slate-400 leading-relaxed">{description}</dd>
+                <dd className="mt-1 text-xs text-slate-400 leading-relaxed">{description}</dd>
               </div>
             ))}
           </dl>
 
           <section
             aria-label="Qualidade da plataforma"
-            className="mt-6 p-5 rounded-xl border border-emerald-500/20 bg-emerald-950/15"
+            className="mt-5 p-4 rounded-xl border border-emerald-500/20 bg-emerald-950/15"
           >
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
@@ -301,9 +310,17 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
           </section>
         </div>
 
-        <div className="pt-8 border-t border-blue-950/70 flex items-center justify-between text-xs text-slate-500 font-mono">
+        <div className="pt-6 border-t border-blue-950/70 flex items-center justify-between gap-4 text-xs text-slate-500 font-mono">
           <span>Aponti DevOps — Turma 19 · Cliente: Terabits</span>
-          <span>React + TypeScript · FastAPI · Docker + GHCR</span>
+          <a
+            href="https://github.com/msantosjader/aponti-devops-19-projeto/tree/develop/infra/terraform#readme"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 text-slate-400 hover:text-blue-300 transition-colors"
+          >
+            <span>Guia OpenTofu / VPS</span>
+            <ExternalLink size={12} aria-hidden="true" />
+          </a>
         </div>
       </div>
     </div>

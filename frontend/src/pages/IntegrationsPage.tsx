@@ -153,7 +153,7 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
 
         <section className="lg:col-span-7 rounded-xl surface-card p-6">
           <h2 className="font-display text-base font-semibold text-white">
-            Atualizar Organização ou Rotacionar PAT
+            Atualizar Organização ou Token do GitHub
           </h2>
           <p className="mt-1 text-xs text-slate-400">
             Use um token clássico (<code className="font-mono">ghp_</code>) com os escopos{' '}
@@ -179,7 +179,7 @@ export function IntegrationsPage({ user }: IntegrationsPageProps) {
 
             <div>
               <label htmlFor="gh-pat" className="block text-xs font-medium text-slate-300 mb-1">
-                Novo Personal Access Token (PAT)
+                Novo Token de Acesso Pessoal (PAT)
               </label>
               <input
                 id="gh-pat"

@@ -7,7 +7,7 @@ import {
   RotateCcw,
   Server,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ServerMetricsBar } from '../components/ServerMetricsBar';
 import { StatusIndicator } from '../components/StatusIndicator';
@@ -32,29 +32,37 @@ export function OverviewPage({ user }: OverviewPageProps) {
   const [testingServerId, setTestingServerId] = useState<string | null>(null);
   const [expandedDepId, setExpandedDepId] = useState<string | null>(null);
 
+  const loadOverview = useCallback(
+    () =>
+      Promise.all([
+        platformService.listServers(),
+        platformService.listApps(),
+        platformService.listDeployments(),
+      ])
+        .then(([srvList, appList, depList]) => {
+          setServers(srvList);
+          setApps(appList);
+          setDeployments(depList);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          setError(errorMessage(err, 'Erro ao carregar visão geral.'));
+        })
+        .finally(() => {
+          setLoading(false);
+        }),
+    [],
+  );
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError(null);
+    void loadOverview();
+  };
+
   useEffect(() => {
-    let active = true;
-    Promise.all([
-      platformService.listServers(),
-      platformService.listApps(),
-      platformService.listDeployments(),
-    ])
-      .then(([srvList, appList, depList]) => {
-        if (!active) return;
-        setServers(srvList);
-        setApps(appList);
-        setDeployments(depList);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(errorMessage(err, 'Erro ao carregar visão geral.'));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void loadOverview();
+  }, [loadOverview]);
 
   const handleQuickSshTest = async (srv: VpsServer) => {
     if (!canTestServer(user.role)) return;
@@ -86,9 +94,17 @@ export function OverviewPage({ user }: OverviewPageProps) {
     return (
       <div
         role="alert"
-        className="p-6 rounded-xl border border-red-500/40 bg-red-950/40 text-red-200 text-sm"
+        className="p-6 rounded-xl border border-red-500/40 bg-red-950/40 text-red-200 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
-        {error}
+        <span>{error}</span>
+        <button
+          type="button"
+          onClick={handleRetry}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-red-900/60 hover:bg-red-800/70 border border-red-500/40 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+        >
+          <RefreshCw size={13} aria-hidden="true" />
+          <span>Tentar novamente</span>
+        </button>
       </div>
     );
   }
@@ -175,7 +191,9 @@ export function OverviewPage({ user }: OverviewPageProps) {
               {allEnvs.length} ambientes
             </span>
           </div>
-          <div className="mt-2 text-xs text-slate-400">Imagens publicadas no GHCR</div>
+          <div className="mt-2 text-xs text-slate-400">
+            Serviços cadastrados com imagens no GHCR
+          </div>
         </Link>
 
         <Link to="/apps" className="block p-5 rounded-xl surface-card-interactive group">
