@@ -59,8 +59,8 @@ const CI_GATES = [
     detail: 'Gitleaks, Bandit, Semgrep (OWASP) e pip-audit',
   },
   {
-    label: 'Infra e imagem',
-    detail: 'Terraform validate, ShellCheck e build GHCR',
+    label: 'Infra (opcional)',
+    detail: 'OpenTofu validate e ShellCheck para bootstrap de VPS',
   },
   {
     label: 'Produção testada',
@@ -255,7 +255,7 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
           <p className="mt-4 text-sm text-slate-300 leading-relaxed max-w-xl">
             Em vez de pagar por container, tráfego ou usuário em serviços como Render, Heroku ou
             Vercel, você gerencia tudo nas suas VPS com monitoramento SSH, segredos cifrados e
-            rollback em 1 clique.
+            rollback em 1 clique. O preparo inicial da VPS via OpenTofu (open source) é opcional.
           </p>
 
           <dl className="mt-8 grid grid-cols-2 gap-3.5">
@@ -271,18 +271,22 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
           </dl>
 
           <section
-            aria-label="Esteira de CI/CD e qualidade"
+            aria-label="Qualidade da plataforma"
             className="mt-6 p-5 rounded-xl border border-emerald-500/20 bg-emerald-950/15"
           >
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                 <CheckCircle2 size={16} className="text-emerald-400 shrink-0" aria-hidden="true" />
-                <span>Esteira CI/CD e verificações automáticas</span>
+                <span>Qualidade da plataforma</span>
               </h3>
               <span className="text-[11px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
                 GitHub Actions
               </span>
             </div>
+            <p className="mt-1.5 text-xs text-slate-400">
+              Verificações do próprio Trilho. Os repositórios das suas aplicações não são alterados
+              automaticamente.
+            </p>
 
             <ul className="mt-4 grid grid-cols-2 gap-x-5 gap-y-2.5">
               {CI_GATES.map((gate) => (

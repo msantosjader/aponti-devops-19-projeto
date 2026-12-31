@@ -1,5 +1,5 @@
-# Prepara uma VPS Ubuntu 24.04 que já existe, em qualquer provedor, por SSH.
-# Não cria servidores nem usa provedor de nuvem.
+# Prepara uma VPS Ubuntu 24.04 que já existe, em qualquer provedor, por SSH,
+# usando OpenTofu (MPL-2.0, open source). Não cria servidores nem usa provedor de nuvem.
 
 terraform {
   required_version = ">= 1.4.0"
