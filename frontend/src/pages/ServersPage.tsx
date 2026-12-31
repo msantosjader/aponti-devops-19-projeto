@@ -123,7 +123,7 @@ export function ServersPage({ user }: ServersPageProps) {
           <p className="mt-1 text-sm text-slate-400">
             <span className="font-mono tabular-nums text-blue-300">{summary.online}</span> de{' '}
             <span className="font-mono tabular-nums text-slate-300">{summary.total}</span>{' '}
-            servidores online · Coleta direta via SSH em Ubuntu 24.04 LTS sem agente instalado.
+            servidores online · Coleta direta via SSH em VPS Linux sem agente instalado.
           </p>
         </div>
 

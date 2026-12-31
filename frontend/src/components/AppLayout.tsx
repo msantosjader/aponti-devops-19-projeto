@@ -92,7 +92,7 @@ export function AppLayout({ user, onLogout }: AppLayoutProps) {
           />
           <div className="min-w-0">
             <div className="font-display text-sm font-bold tracking-tight text-white truncate">
-              Aponti Deploy
+              Trilho
             </div>
             <div className="text-xs text-slate-400 truncate">Terabits Tecnologia</div>
           </div>
@@ -221,7 +221,7 @@ export function AppLayout({ user, onLogout }: AppLayoutProps) {
               className="flex items-center gap-1.5 text-sm min-w-0"
             >
               <span className="text-slate-400 whitespace-nowrap hidden sm:inline">
-                Aponti Deploy
+                Trilho
               </span>
               <ChevronRight
                 size={14}

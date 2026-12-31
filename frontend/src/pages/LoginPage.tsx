@@ -74,7 +74,7 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
             />
             <div>
               <div className="font-display text-base font-bold tracking-tight text-white">
-                Aponti Deploy
+                Trilho
               </div>
               <div className="text-xs text-slate-400">Terabits Soluções em Tecnologia</div>
             </div>
@@ -174,7 +174,7 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
             aponti-devops-19-projeto · FastAPI + Docker + GHCR + Terraform
           </div>
           <h2 className="mt-4 font-display text-3xl xl:text-4xl font-bold tracking-tight text-white leading-tight">
-            Deploy automatizado em múltiplas VPS Ubuntu sem custo de nuvem proprietária.
+            Deploy automatizado em múltiplas VPS Linux sem custo de nuvem proprietária.
           </h2>
           <p className="mt-4 text-sm text-slate-300 leading-relaxed">
             Centralize aplicações conteinerizadas, telemetria SSH sem agente, variáveis cifradas em
@@ -194,7 +194,7 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
             </div>
             <div className="p-5 rounded-xl surface-card">
               <dt className="text-sm font-semibold text-white">
-                01. Telemetria SSH direta em Ubuntu 24.04 LTS
+                01. Telemetria SSH direta em VPS Linux
               </dt>
               <dd className="mt-1.5 text-xs text-slate-400 leading-relaxed">
                 Monitoramento de CPU, RAM, disco, uptime, atualizações de segurança e versões Docker
