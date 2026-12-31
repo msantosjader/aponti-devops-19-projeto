@@ -1,4 +1,5 @@
 name: SAST - Semgrep
+
 on:
   push:
     branches: [main, staging, develop, 'develop/**']
@@ -9,6 +10,11 @@ on:
     branches: [main, staging, develop, 'develop/**']
     paths:
       - 'frontend/**'
+      - '.github/workflows/sast.yml'
+
+permissions:
+  contents: read
+  security-events: write
 
 jobs:
   semgrep:
@@ -31,6 +37,6 @@ jobs:
 
       - name: Upload SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: semgrep.sarif
