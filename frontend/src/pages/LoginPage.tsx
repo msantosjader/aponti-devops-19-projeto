@@ -1,4 +1,14 @@
-import { ArrowRight, KeyRound, Mail, ShieldCheck } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardList,
+  GitBranch,
+  KeyRound,
+  Mail,
+  RotateCcw,
+  ShieldCheck,
+} from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import apontiMark from '../assets/aponti-mark.svg';
 import { errorMessage } from '../services/apiClient';
@@ -11,6 +21,52 @@ interface LoginPageProps {
   initialToken: string | null;
   sessionExpired: boolean;
 }
+
+const CAPABILITIES = [
+  {
+    icon: ShieldCheck,
+    title: 'Segredos cifrados e permissões',
+    description:
+      'Chaves SSH, tokens e variáveis nunca voltam em texto aberto. Acesso separado por perfil (Admin, Dev e Leitor).',
+  },
+  {
+    icon: Activity,
+    title: 'Monitoramento via SSH',
+    description:
+      'CPU, RAM, disco, uptime e versão do Docker lidos direto da sua VPS Linux, sem instalar agentes pesados.',
+  },
+  {
+    icon: RotateCcw,
+    title: 'Deploy e rollback em 1 clique',
+    description:
+      'Logs em tempo real, health check HTTP após subir e reversão imediata para qualquer versão anterior saudável.',
+  },
+  {
+    icon: ClipboardList,
+    title: 'Trilha de auditoria',
+    description:
+      'Histórico de quem subiu, reverteu ou alterou configurações, servidores e variáveis em cada ambiente.',
+  },
+] as const;
+
+const CI_GATES = [
+  {
+    label: 'Testes',
+    detail: 'pytest (SQLite + PostgreSQL 17) e tsx --test',
+  },
+  {
+    label: 'Segurança',
+    detail: 'Gitleaks, Bandit, Semgrep (OWASP) e pip-audit',
+  },
+  {
+    label: 'Infra e imagem',
+    detail: 'Terraform validate, ShellCheck e build GHCR',
+  },
+  {
+    label: 'Produção testada',
+    detail: 'Subida, backup e restauração automatizados',
+  },
+] as const;
 
 export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: LoginPageProps) {
   const [email, setEmail] = useState('');
@@ -129,11 +185,18 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
                     type="email"
                     autoComplete="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError(null);
+                    }}
                     placeholder="nome@terabits.com.br"
                     className="w-full pl-10 pr-3.5 py-2.5 text-sm input-dark rounded-lg"
+                    aria-describedby="login-email-hint"
                   />
                 </div>
+                <p id="login-email-hint" className="mt-1.5 text-xs text-slate-500">
+                  Use o e-mail liberado pelo administrador. O link expira em poucos minutos.
+                </p>
               </div>
 
               <button
@@ -164,58 +227,77 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
               </button>
             </div>
           )}
+          {/* Resumo compacto em telas pequenas */}
+          <div className="lg:hidden mt-10 pt-6 border-t border-blue-950/70 space-y-2.5 text-xs text-slate-400">
+            <p className="font-medium text-slate-300">
+              Deploy centralizado nas suas próprias VPS Linux, sem depender de plataformas pagas por
+              serviço.
+            </p>
+            <div className="flex items-center gap-2 text-blue-400 font-mono">
+              <GitBranch size={13} aria-hidden="true" />
+              <span>CI/CD: testes, SAST, secret scan e backup validados</span>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Right: Architectural Overview */}
+      {/* Right: Product & CI/CD Overview */}
       <div className="hidden lg:flex lg:col-span-6 xl:col-span-7 flex-col justify-between p-12 xl:p-16 bg-[radial-gradient(ellipse_at_top_right,rgba(37,99,235,0.22),transparent_58%),linear-gradient(180deg,#050810_0%,#03050b_100%)]">
-        <div className="max-w-xl">
-          <div className="text-xs font-mono text-blue-400">
-            aponti-devops-19-projeto · FastAPI + Docker + GHCR + Terraform
+        <div className="max-w-2xl">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-blue-500/30 bg-blue-950/40 text-xs font-medium text-blue-300">
+            <GitBranch size={13} aria-hidden="true" />
+            <span>Deploy Docker em VPS Linux · CI/CD e segurança integrados</span>
           </div>
-          <h2 className="mt-4 font-display text-3xl xl:text-4xl font-bold tracking-tight text-white leading-tight">
-            Deploy automatizado em múltiplas VPS Linux sem custo de nuvem proprietária.
+
+          <h2 className="mt-5 font-display text-3xl xl:text-4xl font-bold tracking-tight text-white leading-tight">
+            Suba suas aplicações nas suas próprias VPS Linux, sem pagar por PaaS.
           </h2>
-          <p className="mt-4 text-sm text-slate-300 leading-relaxed">
-            Centralize aplicações conteinerizadas, telemetria SSH sem agente, variáveis cifradas em
-            repouso e rollback em 1 clique com trilha completa de auditoria.
+          <p className="mt-4 text-sm text-slate-300 leading-relaxed max-w-xl">
+            Em vez de pagar por container, tráfego ou usuário em serviços como Render, Heroku ou
+            Vercel, você gerencia tudo nas suas VPS com monitoramento SSH, segredos cifrados e
+            rollback em 1 clique.
           </p>
 
-          <dl className="mt-10 grid grid-cols-1 gap-4">
-            <div className="p-5 rounded-xl surface-card">
-              <dt className="text-sm font-semibold text-white flex items-center gap-2">
-                <ShieldCheck size={16} className="text-blue-400" aria-hidden="true" />
-                <span>Segredos cifrados & RBAC granular</span>
-              </dt>
-              <dd className="mt-1.5 text-xs text-slate-400 leading-relaxed">
-                Chaves SSH, PAT GitHub/GHCR e variáveis secretas nunca retornam em texto aberto.
-                Produção protegida exclusivamente para gestores Admin.
-              </dd>
-            </div>
-            <div className="p-5 rounded-xl surface-card">
-              <dt className="text-sm font-semibold text-white">
-                01. Telemetria SSH direta em VPS Linux
-              </dt>
-              <dd className="mt-1.5 text-xs text-slate-400 leading-relaxed">
-                Monitoramento de CPU, RAM, disco, uptime, atualizações de segurança e versões Docker
-                Engine / Compose sem instalar agentes pesados.
-              </dd>
-            </div>
-            <div className="p-5 rounded-xl surface-card">
-              <dt className="text-sm font-semibold text-white">
-                02. Deploy assíncrono com validação de Health Check
-              </dt>
-              <dd className="mt-1.5 text-xs text-slate-400 leading-relaxed">
-                Acompanhamento de logs em tempo real via polling e reversão imediata para qualquer
-                release anterior com HTTP 200 OK.
-              </dd>
-            </div>
+          <dl className="mt-8 grid grid-cols-2 gap-3.5">
+            {CAPABILITIES.map(({ icon: Icon, title, description }) => (
+              <div key={title} className="p-4 rounded-xl surface-card">
+                <dt className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Icon size={16} className="text-blue-400 shrink-0" aria-hidden="true" />
+                  <span>{title}</span>
+                </dt>
+                <dd className="mt-1.5 text-xs text-slate-400 leading-relaxed">{description}</dd>
+              </div>
+            ))}
           </dl>
+
+          <section
+            aria-label="Esteira de CI/CD e qualidade"
+            className="mt-6 p-5 rounded-xl border border-emerald-500/20 bg-emerald-950/15"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>Esteira CI/CD e verificações automáticas</span>
+              </h3>
+              <span className="text-[11px] font-mono text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full">
+                GitHub Actions
+              </span>
+            </div>
+
+            <ul className="mt-4 grid grid-cols-2 gap-x-5 gap-y-2.5">
+              {CI_GATES.map((gate) => (
+                <li key={gate.label} className="text-xs leading-relaxed">
+                  <span className="font-semibold text-slate-200">{gate.label}:</span>{' '}
+                  <span className="text-slate-400">{gate.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         </div>
 
         <div className="pt-8 border-t border-blue-950/70 flex items-center justify-between text-xs text-slate-500 font-mono">
           <span>Terabits Soluções em Tecnologia</span>
-          <span>React + TypeScript · FastAPI /api/v1</span>
+          <span>React + TypeScript · FastAPI · Docker + GHCR</span>
         </div>
       </div>
     </div>
