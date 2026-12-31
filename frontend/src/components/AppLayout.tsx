@@ -21,6 +21,7 @@ import { useKeyboardShortcut } from '../hooks/useKeyboardShortcut';
 import type { AuthUser } from '../types/domain';
 import { canConfigureIntegrations, canManageUsers, getRoleLabel } from '../utils/rbac';
 import { CommandPalette } from './CommandPalette';
+import { ThemeToggle } from './ThemeToggle';
 
 interface AppLayoutProps {
   user: AuthUser;
@@ -248,6 +249,7 @@ export function AppLayout({ user, onLogout }: AppLayoutProps) {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <ThemeToggle />
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
