@@ -1,12 +1,9 @@
 from datetime import UTC, datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 from alembic import command
-from alembic.config import Config
-from sqlalchemy import create_engine, func, inspect, select
+from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.domain.enums import DeployStatus, EnvironmentName, UserRole
 from app.infrastructure.db.models import (
@@ -18,12 +15,10 @@ from app.infrastructure.db.models import (
     User,
     VpsServer,
 )
-from app.infrastructure.db.session import build_engine
-
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 EXPECTED_TABLES = {
     "users",
+    "job_titles",
     "magic_link_tokens",
     "github_integrations",
     "vps_servers",
@@ -33,32 +28,6 @@ EXPECTED_TABLES = {
     "deployments",
     "audit_logs",
 }
-
-
-@pytest.fixture
-def db_path(tmp_path):
-    return tmp_path / "test.db"
-
-
-@pytest.fixture
-def alembic_config(db_path):
-    config = Config(BACKEND_ROOT / "alembic.ini")
-    config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db_path}")
-    return config
-
-
-@pytest.fixture
-def migrated_db(alembic_config, db_path):
-    command.upgrade(alembic_config, "head")
-    return db_path
-
-
-@pytest.fixture
-async def session(migrated_db):
-    engine = build_engine(f"sqlite+aiosqlite:///{migrated_db}")
-    async with async_sessionmaker(engine, expire_on_commit=False)() as db_session:
-        yield db_session
-    await engine.dispose()
 
 
 def table_names(db_path) -> set[str]:
@@ -214,3 +183,32 @@ async def test_server_in_use_cannot_be_deleted(session):
 
     with pytest.raises(IntegrityError):
         await session.commit()
+
+
+def test_upgrade_keeps_existing_users_and_their_links(alembic_config, db_path):
+    """No SQLite, alterar `users` recria a tabela: os links ligados a ela não podem sumir."""
+    command.upgrade(alembic_config, "0001")
+    engine = create_engine(f"sqlite:///{db_path}")
+    now = "2026-01-01 00:00:00"
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO users (id, name, email, role, active, created_at)"
+                " VALUES ('u1', 'Ana', 'ana@example.com', 'admin', 1, :now)"
+            ),
+            {"now": now},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO magic_link_tokens (id, user_id, token_hash, expires_at, created_at)"
+                " VALUES ('t1', 'u1', 'hash', :now, :now)"
+            ),
+            {"now": now},
+        )
+
+    command.upgrade(alembic_config, "head")
+
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM users")) == 1
+        assert connection.scalar(text("SELECT count(*) FROM magic_link_tokens")) == 1
+    engine.dispose()

@@ -30,17 +30,32 @@ uv sync --locked
 # 4. Configurar variáveis de ambiente
 cp .env.example .env
 
-# 5. Gerar a ENCRYPTION_KEY e colar o resultado no .env
+# 5. Gerar JWT_SECRET e ENCRYPTION_KEY e colar os resultados no .env
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 
 # 6. Criar ou atualizar o banco
 uv run alembic upgrade head
 
-# 7. Rodar o servidor
+# 7. Subir o Mailpit, que recebe os e-mails de teste
+docker compose -f ../docker-compose.dev.yml up -d
+
+# 8. Rodar o servidor
 uv run uvicorn app.main:app --reload
 ```
 
 API disponível em `http://127.0.0.1:8000` e documentação interativa em `http://127.0.0.1:8000/docs`.
+
+## 🔑 Login em desenvolvimento
+
+Só entra quem está cadastrado e ativo. Ao iniciar, a API cria o admin definido em `ADMIN_EMAIL` se ainda não houver nenhum; ele cadastra os demais em `POST /api/v1/users`.
+
+1. Peça o link em `POST /api/v1/auth/magic-link` com o e-mail cadastrado.
+2. Abra o e-mail no Mailpit, em `http://localhost:8025` (o link também aparece no log da API).
+3. Envie o `token` do link para `POST /api/v1/auth/verify`.
+4. Use o `access_token` recebido no cabeçalho `Authorization: Bearer`.
+
+Cada usuário recebe no máximo 3 links a cada 15 minutos. Acima disso, a API responde igual, mas não envia (aparece `magic_link_rate_limited` no log).
 
 ## 🗄️ Migrations
 

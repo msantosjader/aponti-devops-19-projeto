@@ -2,10 +2,10 @@ import asyncio
 
 from alembic import context
 from sqlalchemy import Connection, DateTime
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import settings
 from app.infrastructure.db.models import Base
-from app.infrastructure.db.session import build_engine
 from app.infrastructure.db.types import UTCDateTime
 
 # Os testes definem sqlalchemy.url; fora deles, vale o DATABASE_URL.
@@ -39,7 +39,9 @@ def run_migrations(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    engine = build_engine(database_url)
+    # Não usa build_engine: com as chaves estrangeiras ligadas no SQLite, recriar uma
+    # tabela (batch) apagaria em cascata as linhas que apontam para ela.
+    engine = create_async_engine(database_url)
     async with engine.connect() as connection:
         await connection.run_sync(run_migrations)
     await engine.dispose()
