@@ -1,14 +1,50 @@
-from fastapi import FastAPI
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-from app.api.v1.endpoints.provision import router as provision_router
+import structlog
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.v1.endpoints.auth import router as auth_router
+from app.api.v1.endpoints.job_titles import router as job_titles_router
+from app.api.v1.endpoints.users import router as users_router
+from app.core.config import settings
+from app.infrastructure.db.session import SessionLocal
+from app.services.user_service import ensure_initial_admin
+
+logger = structlog.get_logger()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    if settings.admin_email:
+        async with SessionLocal() as session:
+            if await ensure_initial_admin(
+                session, name=settings.admin_name, email=settings.admin_email
+            ):
+                logger.info("initial_admin_created", email=settings.admin_email)
+    yield
+
 
 app = FastAPI(
-    title="Aponti DevOps Agent API",
+    title="Aponti DevOps API",
     version="0.1.0",
-    description="API para provisionamento de infraestrutura via agente de IA",
+    description="API da plataforma de deploy automatizado e gerenciamento de aplicações",
+    lifespan=lifespan,
 )
 
-app.include_router(provision_router, prefix="/api/v1")
+# Só o frontend da plataforma pode chamar a API pelo navegador. A sessão vai no
+# cabeçalho Authorization, então cookies (allow_credentials) não são necessários.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_url.rstrip("/")],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+app.include_router(auth_router, prefix="/api/v1")
+app.include_router(users_router, prefix="/api/v1")
+app.include_router(job_titles_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["Infra"])
