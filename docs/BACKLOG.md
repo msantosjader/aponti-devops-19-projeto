@@ -68,7 +68,7 @@
 - **Critério de aceite:** Testes de RBAC, nome duplicado, exclusão de cargo em uso e migration sem perda de dados existentes.
 
 ### TASK-04: Integração GitHub & GHCR configurada pelo Admin (`RF02`)
-- [ ] **Assumir TASK-04**
+- [x] **Assumir TASK-04**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/integrations.py` e `github.py`
   - `backend/app/infrastructure/github/client.py`
@@ -83,7 +83,7 @@
 ## 3. Backend — Múltiplas VPS, Apps & Motor de Deploy (`RF03`–`RF08`)
 
 ### TASK-05: Cadastro de Múltiplas VPS e Telemetria estilo Netdata via SSH (`RF03`)
-- [ ] **Assumir TASK-05**
+- [x] **Assumir TASK-05**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/servers.py`
   - `backend/app/infrastructure/ssh/client.py`
@@ -98,11 +98,12 @@
     - Uptime & Boot: `uptime -p` e `uptime -s`
     - Atualizações (Ubuntu): `/usr/lib/update-notifier/apt-check 2>&1` (formato `total;security`)
     - Reboot pendente: `test -f /var/run/reboot-required && echo 1 || echo 0`
-  - Atualiza `status` (`online` ou `offline`), `last_checked_at` e grava `AuditLog(action="server_test")`.
+  - Identidade do servidor: a chave de host é gravada na primeira conexão e exigida nas seguintes. `DELETE /api/v1/servers/{id}/host-key` (`admin`) aceita uma nova, para VPS reinstalada.
+  - Atualiza `status` (`online` ou `offline`), `last_error`, `last_checked_at` e grava `AuditLog(action="server_test")`.
 - **Critério de aceite:** Testes unitários de parsing das saídas Linux e teste de integração com mock de `asyncssh` cobrindo VPS online e VPS inacessível (timeout/erro SSH → `status="offline"`).
 
 ### TASK-06: CRUD de Aplicações, Ambientes e Variáveis de Ambiente (`RF04`, `RF05`)
-- [ ] **Assumir TASK-06**
+- [x] **Assumir TASK-06**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/apps.py`
   - `backend/app/api/v1/endpoints/envs.py`
@@ -113,7 +114,7 @@
 - **Critério de aceite:** Testes validando RBAC em `prod` vs `staging` e mascaramento de `is_secret=True` no `GET`.
 
 ### TASK-07: Motor de Deploy Assíncrono, Health Check, Rollback, Logs & Auditoria (`RF06`–`RF08`)
-- [ ] **Assumir TASK-07**
+- [x] **Assumir TASK-07**
 - **Arquivos alvo:**
   - `backend/app/api/v1/endpoints/deployments.py` e `audit.py`
   - `backend/app/services/deploy_service.py`
@@ -130,6 +131,37 @@
   - `POST /api/v1/deployments/{id}/rollback`: reutiliza `commit_sha`/`version_tag` de um deploy anterior `success`, sobe o container novamente na VPS, revalida health check, cria novo registro `Deployment(status="rolled_back")` e grava `AuditLog(action="rollback")`.
   - `GET /api/v1/deployments`, `GET /api/v1/deployments/{id}/logs` (retorna logs do deploy + `docker logs --tail 100` se solicitado) e `GET /api/v1/audit-logs`.
 - **Critério de aceite:** Testes de integração com mock de SSH/GitHub/HTTP cobrindo deploy `success`, deploy `failed` (health check != 200) e `rollback` para versão anterior.
+- **Decisões da implementação:**
+  - A plataforma reserva uma porta por ambiente em cada VPS (`20000` a `29999`), aberta só em `127.0.0.1`.
+  - Um deploy por vez em cada ambiente, garantido por índice único no banco.
+  - Se o health check falhar, a versão anterior é restaurada.
+  - As variáveis vão no próprio arquivo do Compose, com permissão `600`, em vez de `.env.<env>`, que não preserva todos os caracteres.
+
+### TASK-12: Editar e excluir aplicações, ambientes e VPS (`RF03`, `RF04`)
+- [x] **Assumir TASK-12**
+- **Especificação:** `PATCH` e `DELETE` em `/servers/{id}`, `/apps/{id}` e `/apps/{id}/envs/{env}`.
+  - Edições de ambiente valem no próximo deploy. Nome e repositório da aplicação não mudam.
+  - Excluir remove também o container em todas as VPS usadas. Se uma não responder, nada é excluído, salvo com `?force=true`.
+  - VPS em uso por algum ambiente não pode ser excluída.
+
+### TASK-13: Conferir os testes da aplicação antes e depois do deploy
+- [ ] **Assumir TASK-13** (a parte "Antes" está pronta; falta a "Depois")
+- **Antes:** ler no GitHub o resultado do CI do commit e mostrá-lo no painel. Em `prod`, bloquear se não passou; em `dev` e `staging`, só avisar.
+- **Depois:** verificações cadastradas pelo usuário (ex.: `/login` responde `200`). Se alguma falhar, restaurar a versão anterior.
+- Os testes rodam no GitHub Actions, nunca na plataforma.
+
+### TASK-14: Colocar a plataforma em produção
+- [x] **Assumir TASK-14**
+- **Entrega:** `infra/plataforma/`. Falta validar em uma VPS real.
+- **Especificação:** `Dockerfile` do backend, driver do PostgreSQL (`asyncpg`), Compose de produção e backup do banco e da `ENCRYPTION_KEY`, guardados em lugares diferentes. A API deve rodar com um só worker.
+
+### TASK-15: Monitoramento com alerta por e-mail (depende da TASK-07)
+- [ ] **Assumir TASK-15**
+- **Especificação:** conferir periodicamente a saúde das aplicações no ar e avisar por e-mail quando uma cair ou voltar, sem repetir o mesmo alerta.
+
+### TASK-07B: Domínio e HTTPS (depende da TASK-07 e da TASK-08)
+- [x] **Assumir TASK-07B**
+- **Especificação:** publicar o domínio de cada ambiente no Nginx da VPS, apontando para a porta reservada, com certificado HTTPS renovado automaticamente. Sem ela, a aplicação roda e passa no health check, mas não abre pelo domínio.
 
 ---
 
