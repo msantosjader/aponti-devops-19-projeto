@@ -1,401 +1,186 @@
-import {
-  mockApps,
-  mockAuditLogs,
-  mockDeployments,
-  mockEnvVars,
-  mockGitHubIntegration,
-  mockGitHubRepos,
-  mockManagedUsers,
-  mockServers,
-  mockUser,
-} from '../mocks/data';
 import type {
+  AppEnvironment,
   Application,
   AuditLog,
   AuthUser,
+  CiCheck,
   Deployment,
-  EnvironmentName,
   EnvVarItem,
+  EnvironmentName,
   GitHubIntegration,
   GitHubRepoOption,
+  JobTitle,
   ManagedUser,
-  UserRole,
   VpsServer,
 } from '../types/domain';
+import { apiRequest, getAuthToken, setAuthToken } from './apiClient';
 
-/**
- * Camada de serviço desacoplada dos componentes de UI.
- * Nesta etapa de wireframe de alta fidelidade, retorna dados tipados em memória.
- * Na integração com o backend, basta substituir as chamadas por `fetch` para a API FastAPI.
- */
-class PlatformService {
-  private servers: VpsServer[] = [...mockServers];
-  private apps: Application[] = structuredClone(mockApps);
-  private envVars: EnvVarItem[] = [...mockEnvVars];
-  private deployments: Deployment[] = [...mockDeployments];
-  private auditLogs: AuditLog[] = [...mockAuditLogs];
-  private githubIntegration: GitHubIntegration = { ...mockGitHubIntegration };
-  private managedUsers: ManagedUser[] = [...mockManagedUsers];
+const SESSION_USER_KEY = 'aponti_session_user_v1';
 
-  async listUsers(): Promise<ManagedUser[]> {
-    return [...this.managedUsers];
-  }
+export type ServerInput = Pick<VpsServer, 'name' | 'host' | 'sshPort' | 'sshUser' | 'provider'> & {
+  sshPrivateKey: string;
+};
 
-  async createUser(input: {
-    name: string;
-    email: string;
-    role: UserRole;
-  }): Promise<ManagedUser> {
-    const user: ManagedUser = {
-      id: `usr-${Date.now()}`,
-      name: input.name.trim(),
-      email: input.email.trim().toLowerCase(),
-      role: input.role,
-      active: true,
-      lastLoginAt: 'nunca',
-    };
-    this.managedUsers = [user, ...this.managedUsers];
-    this.auditLogs.unshift({
-      id: `aud-${Date.now()}`,
-      timestamp: 'agora',
-      actor: mockUser.email,
-      action: 'login',
-      target: user.email,
-      details: `Usuário ${user.name} criado com nível ${user.role}`,
-    });
-    return user;
-  }
+export type EnvironmentInput = Pick<
+  AppEnvironment,
+  'environment' | 'serverId' | 'branch' | 'domain' | 'port' | 'healthPath'
+>;
 
-  async updateUserRole(userId: string, role: UserRole): Promise<void> {
-    this.managedUsers = this.managedUsers.map((u) =>
-      u.id === userId ? { ...u, role } : u,
-    );
-  }
+export type AppInput = EnvironmentInput & Pick<Application, 'name' | 'stack' | 'repoFullName'>;
 
-  async toggleUserActive(userId: string): Promise<void> {
-    this.managedUsers = this.managedUsers.map((u) =>
-      u.id === userId ? { ...u, active: !u.active } : u,
-    );
-  }
+export type UserInput = Pick<ManagedUser, 'name' | 'email' | 'phone' | 'role'> & {
+  jobTitleId: string | null;
+};
 
-  async requestMagicLink(email: string): Promise<{ sentTo: string }> {
-    return { sentTo: email };
-  }
+export type JobTitleInput = Pick<JobTitle, 'name' | 'description'>;
 
-  async verifyMagicLink(email: string): Promise<AuthUser> {
-    const user: AuthUser = {
-      ...mockUser,
-      email,
-    };
-    this.auditLogs.unshift({
-      id: `aud-${Date.now()}`,
-      timestamp: 'agora',
-      actor: email,
-      action: 'login',
-      target: 'Magic Link',
-      details: `Sessão autenticada via Magic Link para ${email}`,
-    });
-    return user;
-  }
+const forceQuery = (force: boolean) => (force ? '?force=true' : '');
 
-  async getGitHubIntegration(): Promise<GitHubIntegration> {
-    return { ...this.githubIntegration };
-  }
+const verifications = new Map<string, Promise<AuthUser>>();
 
-  async saveGitHubIntegration(input: {
-    organization: string;
-    token: string;
-  }): Promise<GitHubIntegration> {
-    const prefix = input.token.slice(0, 10) || 'github_pat';
-    const suffix = input.token.slice(-4) || '9Z2k';
-    this.githubIntegration = {
-      organization: input.organization.trim(),
-      tokenMasked: `${prefix}••••••••••••••••••••••${suffix}`,
-      status: 'connected',
-      scopes: ['repo:read', 'read:packages (GHCR)'],
-      updatedAt: 'agora',
-      updatedBy: mockUser.email,
-    };
-    this.auditLogs.unshift({
-      id: `aud-${Date.now()}`,
-      timestamp: 'agora',
-      actor: mockUser.email,
-      action: 'env_update',
-      target: 'Integração GitHub (Admin)',
-      details: `Chave GitHub/GHCR atualizada para organização ${this.githubIntegration.organization}`,
-    });
-    return { ...this.githubIntegration };
-  }
-
-  async listServers(): Promise<VpsServer[]> {
-    return [...this.servers];
-  }
-
-  async createServer(input: {
-    name: string;
-    host: string;
-    sshPort: number;
-    sshUser: string;
-    provider: 'vps_propria' | 'aws' | 'outro';
-  }): Promise<VpsServer> {
-    const server: VpsServer = {
-      id: `srv-${Date.now()}`,
-      name: input.name,
-      host: input.host,
-      sshPort: input.sshPort,
-      sshUser: input.sshUser,
-      os: 'Ubuntu 24.04 LTS',
-      provider: input.provider,
-      status: 'online',
-      dockerVersion: '27.3.1',
-      composeVersion: 'v2.29.7',
-      cpuUsagePercent: 12,
-      ramUsedGb: 1.4,
-      ramTotalGb: 8,
-      diskUsedGb: 14,
-      diskTotalGb: 80,
-      uptime: '1d 02h 15m',
-      lastBootAt: 'ontem 12:40',
-      pendingUpdates: 0,
-      securityUpdates: 0,
-      rebootRequired: false,
-      lastCheckedAt: 'agora',
-    };
-    this.servers = [server, ...this.servers];
-    this.auditLogs.unshift({
-      id: `aud-${Date.now()}`,
-      timestamp: 'agora',
-      actor: mockUser.email,
-      action: 'server_create',
-      target: server.name,
-      details: `VPS ${server.host}:${server.sshPort} cadastrada`,
-    });
-    return server;
-  }
-
-  async testServerConnection(serverId: string): Promise<VpsServer | undefined> {
-    this.servers = this.servers.map((srv) =>
-      srv.id === serverId
-        ? {
-            ...srv,
-            status: 'online',
-            lastCheckedAt: 'agora',
-            cpuUsagePercent: srv.cpuUsagePercent || 15,
-            ramUsedGb: srv.ramUsedGb || 1.9,
-            uptime: srv.status === 'offline' ? '0d 00h 04m' : srv.uptime,
-            lastBootAt: srv.status === 'offline' ? 'agora' : srv.lastBootAt,
-          }
-        : srv,
-    );
-    const updated = this.servers.find((s) => s.id === serverId);
-    if (updated) {
-      this.auditLogs.unshift({
-        id: `aud-${Date.now()}`,
-        timestamp: 'agora',
-        actor: mockUser.email,
-        action: 'server_test',
-        target: updated.name,
-        details: `Conexão SSH OK — Docker ${updated.dockerVersion} verificado`,
-      });
-    }
-    return updated;
-  }
-
-  async listGitHubRepos(): Promise<GitHubRepoOption[]> {
-    return mockGitHubRepos;
-  }
-
-  async listApps(): Promise<Application[]> {
-    return structuredClone(this.apps);
-  }
-
-  async getApp(appId: string): Promise<Application | undefined> {
-    const found = this.apps.find((a) => a.id === appId);
-    return found ? structuredClone(found) : undefined;
-  }
-
-  async createApp(input: {
-    name: string;
-    stack: string;
-    repoFullName: string;
-    branch: string;
-    environment: EnvironmentName;
-    serverId: string;
-    domain: string;
-    port: number;
-  }): Promise<Application> {
-    const app: Application = {
-      id: `app-${Date.now()}`,
-      name: input.name,
-      stack: input.stack,
-      repoFullName: input.repoFullName,
-      ghcrImage: `ghcr.io/${input.repoFullName}`,
-      environments: [
-        {
-          environment: input.environment,
-          serverId: input.serverId,
-          branch: input.branch,
-          domain: input.domain,
-          port: input.port,
-          healthPath: '/health',
-          healthStatus: 'unknown',
-          currentVersion: 'aguardando deploy',
-          lastDeployAt: 'nunca',
-        },
-      ],
-    };
-    this.apps = [app, ...this.apps];
-    return structuredClone(app);
-  }
-
-  async listEnvVars(appId: string, environment: EnvironmentName): Promise<EnvVarItem[]> {
-    return this.envVars.filter((v) => v.appId === appId && v.environment === environment);
-  }
-
-  async saveEnvVar(input: {
-    appId: string;
-    environment: EnvironmentName;
-    key: string;
-    value: string;
-    isSecret: boolean;
-  }): Promise<EnvVarItem> {
-    const item: EnvVarItem = {
-      id: `env-${Date.now()}`,
-      appId: input.appId,
-      environment: input.environment,
-      key: input.key.toUpperCase(),
-      value: input.value,
-      isSecret: input.isSecret,
-      updatedAt: 'agora',
-    };
-    this.envVars = [item, ...this.envVars];
-    const app = this.apps.find((a) => a.id === input.appId);
-    this.auditLogs.unshift({
-      id: `aud-${Date.now()}`,
-      timestamp: 'agora',
-      actor: mockUser.email,
-      action: 'env_update',
-      target: `${app?.name ?? input.appId} (${input.environment})`,
-      details: `Variável ${item.key} salva (${item.isSecret ? 'secreta' : 'pública'})`,
-    });
-    return item;
-  }
-
-  async deleteEnvVar(envId: string): Promise<void> {
-    this.envVars = this.envVars.filter((v) => v.id !== envId);
-  }
-
-  async listDeployments(appId?: string): Promise<Deployment[]> {
-    const list = appId
-      ? this.deployments.filter((d) => d.appId === appId)
-      : this.deployments;
-    return [...list];
-  }
-
-  async triggerDeploy(
-    appId: string,
-    environment: EnvironmentName,
-    targetServerId?: string,
-  ): Promise<Deployment> {
-    const app = this.apps.find((a) => a.id === appId);
-    const env = app?.environments.find((e) => e.environment === environment);
-    const resolvedServerId = targetServerId ?? env?.serverId;
-    const srv = this.servers.find((s) => s.id === resolvedServerId);
-    const sha = Math.random().toString(16).slice(2, 9);
-    const versionTag = `v1.9.${Math.floor(Math.random() * 9) + 1}`;
-
-    const deployment: Deployment = {
-      id: `dep-${Date.now()}`,
-      appId,
-      appName: app?.name ?? appId,
-      environment,
-      serverName: srv?.name ?? 'vps-prod-01',
-      versionTag,
-      commitSha: sha,
-      commitMessage: 'deploy disparado manualmente pelo painel',
-      status: 'success',
-      healthStatus: 'healthy',
-      triggeredBy: mockUser.email,
-      startedAt: 'agora',
-      durationSeconds: 32,
-      logs: [
-        `[agora] Conectando via SSH em ${srv?.sshUser ?? 'deploy'}@${srv?.host ?? '177.54.142.18'}...`,
-        `[agora] Pull da imagem ${app?.ghcrImage ?? 'ghcr.io/app'}:${sha} concluído`,
-        `[agora] Subindo container ${app?.name}-${environment} na porta ${env?.port ?? 3000}...`,
-        `[agora] Health check ${env?.healthPath ?? '/health'} -> HTTP 200 OK`,
-        `[agora] Deploy ${versionTag} (${sha}) concluído com sucesso.`,
-      ],
-    };
-
-    this.deployments = [deployment, ...this.deployments];
-    if (env) {
-      if (resolvedServerId) {
-        env.serverId = resolvedServerId;
-      }
-      env.currentVersion = `${versionTag} (${sha})`;
-      env.healthStatus = 'healthy';
-      env.lastDeployAt = 'agora';
-    }
-    this.auditLogs.unshift({
-      id: `aud-${Date.now()}`,
-      timestamp: 'agora',
-      actor: mockUser.email,
-      action: 'deploy',
-      target: `${app?.name ?? appId} (${environment})`,
-      details: `Deploy ${versionTag} (${sha}) na ${deployment.serverName} concluído`,
-    });
-    return deployment;
-  }
-
-  async rollbackDeployment(targetDeploymentId: string): Promise<Deployment | undefined> {
-    const target = this.deployments.find((d) => d.id === targetDeploymentId);
-    if (!target) return undefined;
-
-    const app = this.apps.find((a) => a.id === target.appId);
-    const env = app?.environments.find((e) => e.environment === target.environment);
-
-    const rollbackDep: Deployment = {
-      id: `dep-${Date.now()}`,
-      appId: target.appId,
-      appName: target.appName,
-      environment: target.environment,
-      serverName: target.serverName,
-      versionTag: target.versionTag,
-      commitSha: target.commitSha,
-      commitMessage: `Rollback para ${target.versionTag} (${target.commitSha})`,
-      status: 'rolled_back',
-      healthStatus: 'healthy',
-      triggeredBy: mockUser.email,
-      startedAt: 'agora',
-      durationSeconds: 19,
-      logs: [
-        `[agora] Iniciando rollback de ${target.appName} (${target.environment})...`,
-        `[agora] Reapontando container para imagem em cache ${target.commitSha}`,
-        `[agora] Health check ${env?.healthPath ?? '/health'} -> HTTP 200 OK`,
-        `[agora] Rollback para ${target.versionTag} concluído em 19s.`,
-      ],
-    };
-
-    this.deployments = [rollbackDep, ...this.deployments];
-    if (env) {
-      env.currentVersion = `${target.versionTag} (${target.commitSha})`;
-      env.healthStatus = 'healthy';
-      env.lastDeployAt = 'agora';
-    }
-    this.auditLogs.unshift({
-      id: `aud-${Date.now()}`,
-      timestamp: 'agora',
-      actor: mockUser.email,
-      action: 'rollback',
-      target: `${target.appName} (${target.environment})`,
-      details: `Rollback para ${target.versionTag} (${target.commitSha}) executado`,
-    });
-    return rollbackDep;
-  }
-
-  async listAuditLogs(): Promise<AuditLog[]> {
-    return [...this.auditLogs];
-  }
+async function verify(token: string): Promise<AuthUser> {
+  const session = await apiRequest<{ access_token: string; user: AuthUser }>('/auth/verify', {
+    method: 'POST',
+    body: { token },
+    anonymous: true,
+  });
+  setAuthToken(session.access_token);
+  localStorage.setItem(SESSION_USER_KEY, JSON.stringify(session.user));
+  return session.user;
 }
 
-export const platformService = new PlatformService();
+export const platformService = {
+  // --- Sessão ---
+
+  getCurrentUser(): AuthUser | null {
+    const user = localStorage.getItem(SESSION_USER_KEY);
+    return user && getAuthToken() ? (JSON.parse(user) as AuthUser) : null;
+  },
+
+  logout(): void {
+    localStorage.removeItem(SESSION_USER_KEY);
+    setAuthToken(null);
+  },
+
+  requestMagicLink: (email: string) =>
+    apiRequest<{ message: string }>('/auth/magic-link', {
+      method: 'POST',
+      body: { email },
+      anonymous: true,
+    }),
+
+  /** O link só vale uma vez; pedidos repetidos com o mesmo token dividem a resposta. */
+  verifyMagicToken(token: string): Promise<AuthUser> {
+    const pending = verifications.get(token) ?? verify(token);
+    verifications.set(token, pending);
+    return pending;
+  },
+
+  // --- Usuários e cargos ---
+
+  listManagedUsers: () => apiRequest<ManagedUser[]>('/users'),
+  createManagedUser: (input: UserInput) =>
+    apiRequest<ManagedUser>('/users', { method: 'POST', body: input }),
+  updateManagedUser: (id: string, changes: Partial<UserInput & { active: boolean }>) =>
+    apiRequest<ManagedUser>(`/users/${id}`, { method: 'PATCH', body: changes }),
+
+  listJobTitles: () => apiRequest<JobTitle[]>('/job-titles'),
+  createJobTitle: (input: JobTitleInput) =>
+    apiRequest<JobTitle>('/job-titles', { method: 'POST', body: input }),
+  updateJobTitle: (id: string, input: JobTitleInput) =>
+    apiRequest<JobTitle>(`/job-titles/${id}`, { method: 'PATCH', body: input }),
+  deleteJobTitle: (id: string) => apiRequest<void>(`/job-titles/${id}`, { method: 'DELETE' }),
+
+  // --- GitHub ---
+
+  getGitHubIntegration: () => apiRequest<GitHubIntegration>('/integrations/github'),
+  saveGitHubIntegration: (input: { organization: string; token: string }) =>
+    apiRequest<GitHubIntegration>('/integrations/github', { method: 'PUT', body: input }),
+  listGitHubRepos: () => apiRequest<GitHubRepoOption[]>('/github/repos'),
+
+  // --- Servidores ---
+
+  listServers: () => apiRequest<VpsServer[]>('/servers'),
+  addServer: (input: ServerInput) =>
+    apiRequest<VpsServer>('/servers', { method: 'POST', body: input }),
+  updateServer: (id: string, changes: Partial<ServerInput>) =>
+    apiRequest<VpsServer>(`/servers/${id}`, { method: 'PATCH', body: changes }),
+  deleteServer: (id: string) => apiRequest<void>(`/servers/${id}`, { method: 'DELETE' }),
+  /** Uma falha de conexão não é erro HTTP: vem em `status` e `lastError`. */
+  testServerConnection: (id: string) =>
+    apiRequest<VpsServer>(`/servers/${id}/test`, { method: 'POST' }),
+  resetHostKey: (id: string) => apiRequest<void>(`/servers/${id}/host-key`, { method: 'DELETE' }),
+
+  // --- Aplicações, ambientes e variáveis ---
+
+  listApps: () => apiRequest<Application[]>('/apps'),
+  getApp: (id: string) => apiRequest<Application>(`/apps/${id}`),
+  createApp: (input: AppInput) => apiRequest<Application>('/apps', { method: 'POST', body: input }),
+  updateApp: (id: string, stack: string) =>
+    apiRequest<Application>(`/apps/${id}`, { method: 'PATCH', body: { stack } }),
+  deleteApp: (id: string, force = false) =>
+    apiRequest<void>(`/apps/${id}${forceQuery(force)}`, { method: 'DELETE' }),
+
+  addEnvironment: (appId: string, input: EnvironmentInput) =>
+    apiRequest<Application>(`/apps/${appId}/envs`, { method: 'POST', body: input }),
+  updateEnvironment: (
+    appId: string,
+    environment: EnvironmentName,
+    changes: Pick<EnvironmentInput, 'branch' | 'domain' | 'port' | 'healthPath'>,
+  ) =>
+    apiRequest<Application>(`/apps/${appId}/envs/${environment}`, {
+      method: 'PATCH',
+      body: changes,
+    }),
+  deleteEnvironment: (appId: string, environment: EnvironmentName, force = false) =>
+    apiRequest<void>(`/apps/${appId}/envs/${environment}${forceQuery(force)}`, {
+      method: 'DELETE',
+    }),
+
+  listEnvVars: (appId: string, environment: EnvironmentName) =>
+    apiRequest<EnvVarItem[]>(`/apps/${appId}/envs/${environment}/vars`),
+  /** Cria a variável ou, se a chave já existe, troca o valor. */
+  saveEnvVar: (
+    appId: string,
+    environment: EnvironmentName,
+    input: Pick<EnvVarItem, 'key' | 'value' | 'isSecret'>,
+  ) =>
+    apiRequest<EnvVarItem>(`/apps/${appId}/envs/${environment}/vars`, {
+      method: 'POST',
+      body: input,
+    }),
+  deleteEnvVar: (appId: string, environment: EnvironmentName, id: string) =>
+    apiRequest<void>(`/apps/${appId}/envs/${environment}/vars/${id}`, { method: 'DELETE' }),
+
+  // --- Deploys e auditoria ---
+
+  listDeployments: (appId?: string) =>
+    apiRequest<Deployment[]>(
+      appId ? `/deployments?app_id=${encodeURIComponent(appId)}` : '/deployments',
+    ),
+  getDeployment: (id: string) => apiRequest<Deployment>(`/deployments/${id}/logs`),
+  /** Saída atual do container, lida na VPS do deploy informado. */
+  getContainerLogs: async (deploymentId: string) => {
+    const response = await apiRequest<{ containerLogs: string[] | null }>(
+      `/deployments/${deploymentId}/logs?container=true`,
+    );
+    return response.containerLogs ?? [];
+  },
+  /** Responde logo, com o deploy `running`; o andamento vem de `getDeployment`. */
+  triggerDeploy: (
+    appId: string,
+    environment: EnvironmentName,
+    serverId: string,
+    ciOverrideReason?: string,
+  ) =>
+    apiRequest<Deployment>(`/apps/${appId}/deploy`, {
+      method: 'POST',
+      body: { environment, serverId, ...(ciOverrideReason && { ciOverrideReason }) },
+    }),
+  getCi: (appId: string, environment: EnvironmentName) =>
+    apiRequest<CiCheck>(`/apps/${appId}/envs/${environment}/ci`),
+  rollbackDeployment: (id: string) =>
+    apiRequest<Deployment>(`/deployments/${id}/rollback`, { method: 'POST' }),
+
+  listAuditLogs: () => apiRequest<AuditLog[]>('/audit-logs'),
+};
