@@ -8,7 +8,7 @@
 
 | ID   | Nome | Descrição Detalhada | Prioridade |
 | :--- | :--- | :--- | :--- |
-| **RF01** | **Auth Magic Link & RBAC** | Login sem senha por e-mail corporativo cadastrado e ativo. O backend gera token único temporário (expiração 15 min) e envia por SMTP (em `ENV=dev`, loga o link no stdout). Ao validar o token, emite **JWT** contendo `sub` (email) e `role` (`admin` \| `developer` \| `viewer`). Somente `admin` cria/edita/revoga usuários. | Alta |
+| **RF01** | **Auth Magic Link & RBAC** | Login sem senha por e-mail corporativo cadastrado e ativo. O backend gera token único temporário (expiração 15 min) e envia por SMTP (em `ENV=dev`, loga o link no stdout). Ao validar o token, emite **JWT** contendo `sub` (email) e `role` (`admin` \| `developer` \| `viewer`). Somente `admin` cria/edita/revoga usuários (nome, telefone, e-mail, cargo e perfil) e mantém o cadastro de cargos. O primeiro admin vem de `ADMIN_EMAIL`. | Alta |
 | **RF02** | **Integração GitHub & GHCR (Admin)** | Painel exclusivo do `admin` para cadastrar organização GitHub e *Personal Access Token* (PAT / Fine-grained com escopo `repo` e `read:packages`). O token é cifrado antes de persistir e usado pela plataforma para listar repositórios/branches via GitHub REST API e autenticar `docker login ghcr.io` nas VPS. | Alta |
 | **RF03** | **Múltiplas VPS & Telemetria** | Cadastro de N servidores Linux (`name`, `host`, `ssh_port`, `ssh_user`, `provider`, `ssh_private_key` cifrada). Endpoint de teste conecta via SSH sem agente externo e coleta: versão do Docker/Compose, CPU %, RAM (usado/total), Disco livre/usado (`df -BG /`), `uptime` + último boot, atualizações pendentes (`apt-check`) e flag de reinicialização (`/var/run/reboot-required`). | Alta |
 | **RF04** | **Aplicações & Ambientes** | Cadastro de aplicações vinculando repositório/branch obtidos da GitHub API, imagem GHCR (`ghcr.io/<org>/<repo>`), stack e ambientes (`dev`, `staging`, `prod`). Cada ambiente aponta para uma `server_id` (VPS padrão), `domain`, `port` e `health_path` (ex.: `/health`). | Alta |
@@ -23,7 +23,7 @@
 
 | Recurso / Ação | `admin` (Gestor) | `developer` | `viewer` |
 | :--- | :---: | :---: | :---: |
-| Gerenciar usuários e níveis de acesso | ✅ | ❌ | ❌ |
+| Gerenciar usuários, cargos e níveis de acesso | ✅ | ❌ | ❌ |
 | Configurar chave GitHub / GHCR | ✅ | ❌ | ❌ |
 | Cadastrar / testar VPS | ✅ | Visualiza + Testa | Visualiza |
 | Criar apps e editar env vars (`dev`/`staging`) | ✅ | ✅ | ❌ |

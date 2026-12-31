@@ -9,3 +9,9 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Bancos SQLite locais
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
