@@ -132,7 +132,9 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
               <div className="font-display text-base font-bold tracking-tight text-white">
                 Trilho
               </div>
-              <div className="text-xs text-slate-400">Terabits Soluções em Tecnologia</div>
+              <div className="text-xs text-slate-400">
+                Aponti DevOps · Turma 19 · Cliente: Terabits
+              </div>
             </div>
           </div>
 
@@ -300,7 +302,7 @@ export function LoginPage({ onAuthenticated, initialToken, sessionExpired }: Log
         </div>
 
         <div className="pt-8 border-t border-blue-950/70 flex items-center justify-between text-xs text-slate-500 font-mono">
-          <span>Terabits Soluções em Tecnologia</span>
+          <span>Aponti DevOps — Turma 19 · Cliente: Terabits</span>
           <span>React + TypeScript · FastAPI · Docker + GHCR</span>
         </div>
       </div>
